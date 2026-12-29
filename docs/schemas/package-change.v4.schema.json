@@ -1,0 +1,162 @@
+{
+  "$id": "https://xpn.local/schema/package-change.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "enum": [
+        "install",
+        "upgrade",
+        "downgrade",
+        "reinstall",
+        "remove",
+        "restore",
+        "卸载",
+        "撤销"
+      ]
+    },
+    "backup_dir": {
+      "pattern": "^/",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "backup_hashes": {
+      "additionalProperties": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "build_id": {
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "type": "string"
+    },
+    "external_effects": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+            "type": "string"
+          },
+          "instance_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "paths": {
+            "items": {
+              "pattern": "^/",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rolled_back": {
+            "const": false
+          },
+          "trigger": {
+            "enum": [
+              "pre_stage",
+              "post_stage",
+              "pre_commit",
+              "post_commit",
+              "post_install",
+              "pre_remove",
+              "post_remove"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "instance_id",
+          "trigger",
+          "paths",
+          "rolled_back"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "instance_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "new_deb": {
+      "pattern": "^/",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "new_files": {
+      "type": "object"
+    },
+    "new_prefix": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "new_root": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "new_strategy": {
+      "enum": [
+        "tar",
+        "deb"
+      ]
+    },
+    "old_deb": {
+      "pattern": "^/",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "old_files": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "old_info": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "provider": {
+      "enum": [
+        "package",
+        "system"
+      ]
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "package-change"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "instance_id",
+    "provider",
+    "build_id",
+    "action",
+    "new_strategy",
+    "new_root",
+    "new_prefix",
+    "new_files",
+    "backup_hashes"
+  ],
+  "title": "per instance recovery record",
+  "type": "object"
+}

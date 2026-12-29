@@ -1,0 +1,150 @@
+{
+  "$id": "https://xpn.local/schema/profile.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "default_owner": {
+      "additionalProperties": false,
+      "properties": {
+        "gid": {
+          "maximum": 4294967294,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uid": {
+          "maximum": 4294967294,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "uid",
+        "gid"
+      ],
+      "type": "object"
+    },
+    "default_strategy": {
+      "enum": [
+        "tar",
+        "deb"
+      ]
+    },
+    "hooks": {
+      "additionalProperties": false,
+      "properties": {
+        "timeout_seconds": {
+          "maximum": 3600,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "instance_prefix_map": {
+      "additionalProperties": {
+        "pattern": "^(?!.*//)(?!.*/$)(?!.*(?:^|/)\\.\\.(?:/|$))(?:\\{rootdir\\}(?:/[^\\u0000-\\u001f\\u007f/]+)*|/[^\\u0000-\\u001f\\u007f]*)$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "name": {
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "type": "string"
+    },
+    "package_prefix_map": {
+      "additionalProperties": {
+        "pattern": "^(?!.*//)(?!.*/$)(?!.*(?:^|/)\\.\\.(?:/|$))(?:\\{rootdir\\}(?:/[^\\u0000-\\u001f\\u007f/]+)*|/[^\\u0000-\\u001f\\u007f]*)$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "permissions": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_special_bits": {
+            "type": "boolean"
+          },
+          "gid": {
+            "maximum": 4294967294,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "match": {
+            "additionalProperties": false,
+            "properties": {
+              "instance": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "name": {
+                "pattern": "^[a-z0-9][a-z0-9._-]*$",
+                "type": "string"
+              },
+              "path": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "pkg_type": {
+                "enum": [
+                  "shared_library",
+                  "static_library",
+                  "executable",
+                  "ros",
+                  "resource",
+                  "meta"
+                ]
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "mode": {
+            "pattern": "^[0-7]{3,4}$",
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean"
+          },
+          "uid": {
+            "maximum": 4294967294,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "match"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "prefix_map": {
+      "additionalProperties": {
+        "pattern": "^(?!.*//)(?!.*/$)(?!.*(?:^|/)\\.\\.(?:/|$))(?:\\{rootdir\\}(?:/[^\\u0000-\\u001f\\u007f/]+)*|/[^\\u0000-\\u001f\\u007f]*)$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "rootdir": {
+      "pattern": "^/[^\\u0000-\\u001f\\u007f]*$",
+      "type": "string"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "profile"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "name",
+    "rootdir",
+    "default_strategy"
+  ],
+  "title": "xpn layout profile (xprofile.json)",
+  "type": "object"
+}

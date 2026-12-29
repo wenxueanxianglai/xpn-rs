@@ -1,0 +1,77 @@
+{
+  "spec": "xpn/4",
+  "name": "demo-full",
+  "version": "1.2.3",
+  "codename": "stable",
+  "type": "xpkg",
+  "pkg_type": "shared_library",
+  "description": "Full-featured example showing the optional xpkg fields",
+  "license": "MIT",
+  "maintainer": "dev <dev@example.com>",
+  "build_system": "cmake",
+  "build": {
+    "system": "cmake",
+    "build_type": "release",
+    "linkage": "shared",
+    "features": {
+      "asan": false
+    }
+  },
+  "target": {
+    "os": "linux",
+    "os_version": "22.04",
+    "arch": "amd64",
+    "libc": "glibc",
+    "libc_min": "2.35",
+    "loader": "/lib64/ld-linux-x86-64.so.2",
+    "cpp_abi": "cxx11"
+  },
+  "build_tools": {
+    "cmake": {
+      "path": "/usr/bin/cmake",
+      "version": "3.22.1",
+      "arch": "amd64"
+    }
+  },
+  "cmake_args": [
+    "-DBUILD_TESTING=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON"
+  ],
+  "exclude_paths": [
+    "share/doc",
+    "share/man"
+  ],
+  "dependencies": {
+    "base": ">=0.1.0 <0.2.0",
+    "fmt": {
+      "range": ">=9.0.0 <10.0.0",
+      "provider": "package",
+      "scope": "private",
+      "build": {
+        "build_id": "release-shared-glibc",
+        "build_type": "release",
+        "linkage": "shared",
+        "features": {}
+      }
+    },
+    "protobuf": {
+      "range": "3.21.12",
+      "provider": "system",
+      "environment": "protobuf-3_21"
+    }
+  },
+  "dependency_scopes": {
+    "base": "shared"
+  },
+  "prerequisites": {
+    "ros": "humble",
+    "libfoo": "1.0"
+  },
+  "conffiles": [
+    "etc/app.conf"
+  ],
+  "hooks": {
+    "pre_install": "hooks/pre_install",
+    "post_install": "hooks/post_install"
+  }
+}

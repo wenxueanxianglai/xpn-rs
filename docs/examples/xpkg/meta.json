@@ -1,0 +1,16 @@
+{
+  "spec": "xpn/4",
+  "name": "demo-core",
+  "version": "0.1.0",
+  "codename": "dev",
+  "type": "xpkg",
+  "pkg_type": "meta",
+  "description": "Example meta package that groups components and provides setup files",
+  "license": "MIT",
+  "maintainer": "dev <dev@example.com>",
+  "dependencies": {
+    "base-lib": "^0.1.0",
+    "calc-app": "^0.1.0",
+    "demo-data": "^0.1.0"
+  }
+}

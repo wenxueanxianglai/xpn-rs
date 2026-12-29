@@ -1,0 +1,51 @@
+{
+  "$id": "https://xpn.local/schema/dependency-graph.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "dot": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "edges": {
+      "items": {
+        "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "nodes": {
+      "items": {
+        "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "order": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "png": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "dependency-graph"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "nodes",
+    "edges",
+    "order"
+  ],
+  "title": "dependency graph",
+  "type": "object"
+}

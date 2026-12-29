@@ -1,0 +1,23 @@
+{
+  "spec": "xpn/4",
+  "name": "demo-node",
+  "version": "0.1.0",
+  "codename": "dev",
+  "type": "xpkg",
+  "pkg_type": "ros",
+  "description": "Example ROS 2 node built with colcon",
+  "license": "Apache-2.0",
+  "maintainer": "dev <dev@example.com>",
+  "build_system": "colcon",
+  "build_environment_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "prerequisites": {
+    "ros": "humble"
+  },
+  "dependencies": {
+    "rclcpp": {
+      "range": ">=0.0.0",
+      "provider": "system",
+      "environment": "ros-humble"
+    }
+  }
+}

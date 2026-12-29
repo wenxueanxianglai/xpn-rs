@@ -1,0 +1,44 @@
+{
+  "$id": "https://xpn.local/schema/binding-change.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "instance_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "new_binding": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "old_binding": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "provider": {
+      "enum": [
+        "package",
+        "system"
+      ]
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "binding-change"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "instance_id",
+    "old_binding",
+    "new_binding"
+  ],
+  "title": "system binding change",
+  "type": "object"
+}

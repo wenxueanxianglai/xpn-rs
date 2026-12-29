@@ -1,0 +1,98 @@
+{
+  "$id": "https://xpn.local/schema/history.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "before": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "bindings": {
+      "items": {
+        "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "input": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": [
+        "string",
+        "object"
+      ]
+    },
+    "operate_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "operation": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": "object"
+    },
+    "packages": {
+      "items": {
+        "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "plan": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "result": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": "object"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "state_after": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "state_before": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "transaction": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "type": {
+      "const": "history"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "operation",
+    "result",
+    "packages",
+    "bindings"
+  ],
+  "title": "operation history detail",
+  "type": "object"
+}

@@ -1,0 +1,136 @@
+{
+  "$id": "https://xpn.local/schema/package-diff.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "items": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "backup_dir": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instance_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "new_build_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "new_file_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "new_prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "new_strategy": {
+            "enum": [
+              "tar",
+              "deb",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "new_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_build_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_file_count": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "old_prefix": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_strategy": {
+            "enum": [
+              "tar",
+              "deb",
+              null
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "enum": [
+              "package",
+              "system"
+            ]
+          },
+          "spec": {
+            "const": "xpn/4"
+          },
+          "type": {
+            "const": "package-diff"
+          }
+        },
+        "required": [
+          "instance_id",
+          "provider",
+          "action",
+          "old_version",
+          "new_version",
+          "old_build_id",
+          "new_build_id",
+          "old_strategy",
+          "new_strategy",
+          "old_prefix",
+          "new_prefix",
+          "old_file_count",
+          "new_file_count",
+          "backup_dir"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "package-diff"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "items"
+  ],
+  "title": "package diff between operations",
+  "type": "object"
+}

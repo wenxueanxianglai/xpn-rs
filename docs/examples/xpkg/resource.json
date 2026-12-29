@@ -1,0 +1,11 @@
+{
+  "spec": "xpn/4",
+  "name": "demo-data",
+  "version": "0.1.0",
+  "codename": "dev",
+  "type": "xpkg",
+  "pkg_type": "resource",
+  "description": "Example resource package with a payload directory",
+  "license": "MIT",
+  "maintainer": "dev <dev@example.com>"
+}

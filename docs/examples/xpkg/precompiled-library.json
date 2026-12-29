@@ -1,0 +1,20 @@
+{
+  "spec": "xpn/4",
+  "name": "precompiled-foo",
+  "version": "1.0.0",
+  "codename": "stable",
+  "type": "xpkg",
+  "pkg_type": "shared_library",
+  "description": "Example precompiled library shipped from payload/",
+  "license": "BSD-3-Clause",
+  "maintainer": "dev <dev@example.com>",
+  "target": {
+    "os": "linux",
+    "os_version": "22.04",
+    "arch": "amd64",
+    "libc": "glibc",
+    "libc_min": "2.35",
+    "loader": "/lib64/ld-linux-x86-64.so.2",
+    "cpp_abi": "cxx11"
+  }
+}

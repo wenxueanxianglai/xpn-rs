@@ -1,0 +1,119 @@
+{
+  "$id": "https://xpn.local/schema/install-result.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "action": {
+      "enum": [
+        "install",
+        "upgrade",
+        "downgrade",
+        "reinstall",
+        "skip"
+      ]
+    },
+    "artifact": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "command": {
+      "const": "install"
+    },
+    "external_effects": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+            "type": "string"
+          },
+          "instance_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "paths": {
+            "items": {
+              "pattern": "^/",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rolled_back": {
+            "const": false
+          },
+          "trigger": {
+            "enum": [
+              "pre_stage",
+              "post_stage",
+              "pre_commit",
+              "post_commit",
+              "post_install",
+              "pre_remove",
+              "post_remove"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "instance_id",
+          "trigger",
+          "paths",
+          "rolled_back"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "instance_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "outputs": {
+      "additionalProperties": false,
+      "properties": {
+        "duration_ms": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "duration_ms"
+      ],
+      "type": "object"
+    },
+    "revision": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "strategy": {
+      "enum": [
+        "tar",
+        "deb"
+      ]
+    },
+    "type": {
+      "const": "install-result"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "command",
+    "instance_id",
+    "artifact",
+    "strategy",
+    "action",
+    "revision",
+    "external_effects",
+    "outputs"
+  ],
+  "title": "single instance install result",
+  "type": "object"
+}

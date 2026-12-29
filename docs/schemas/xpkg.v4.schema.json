@@ -1,0 +1,433 @@
+{
+  "$id": "https://xpn.local/schema/xpkg.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "pkg_type": {
+            "const": "ros"
+          }
+        },
+        "required": [
+          "pkg_type"
+        ]
+      },
+      "then": {
+        "properties": {
+          "build_environment_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "build_environment_sha256"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "arch": {
+      "enum": [
+        "amd64",
+        "arm64",
+        "all"
+      ]
+    },
+    "build": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "system": {
+                "const": "colcon"
+              }
+            },
+            "required": [
+              "system"
+            ]
+          },
+          "then": {
+            "required": [
+              "ros"
+            ]
+          }
+        }
+      ],
+      "properties": {
+        "build_type": {
+          "enum": [
+            "debug",
+            "release"
+          ]
+        },
+        "features": {
+          "type": "object"
+        },
+        "linkage": {
+          "enum": [
+            "shared",
+            "static"
+          ]
+        },
+        "ros": {
+          "additionalProperties": false,
+          "properties": {
+            "distribution": {
+              "pattern": "^[a-z][a-z0-9_]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "distribution"
+          ],
+          "type": "object"
+        },
+        "system": {
+          "enum": [
+            "cmake",
+            "colcon"
+          ]
+        }
+      },
+      "required": [
+        "system",
+        "build_type",
+        "linkage"
+      ],
+      "type": "object"
+    },
+    "build_config_hash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "build_environment_sha256": {
+      "description": "C-DEC-04 D15: ROS build environment sha256 (required for ROS, absent for non-ROS)",
+      "pattern": "^[0-9a-f]{64}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "build_id": {
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "type": "string"
+    },
+    "build_system": {
+      "enum": [
+        "cmake",
+        "colcon"
+      ]
+    },
+    "build_tools": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "path": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "version": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "version",
+          "arch"
+        ],
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "cmake_args": {
+      "items": {
+        "pattern": "^[^\\n\\r]*$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "codename": {
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "type": "string"
+    },
+    "conffiles": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "dependencies": {
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "provider": {
+                      "const": "system"
+                    }
+                  },
+                  "required": [
+                    "provider"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "environment"
+                  ]
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "provider": {
+                      "const": "package"
+                    }
+                  },
+                  "required": [
+                    "provider"
+                  ]
+                },
+                "then": {
+                  "not": {
+                    "required": [
+                      "environment"
+                    ]
+                  }
+                }
+              }
+            ],
+            "properties": {
+              "build": {
+                "additionalProperties": false,
+                "properties": {
+                  "build_id": {
+                    "pattern": "^[a-z0-9][a-z0-9-]*$",
+                    "type": "string"
+                  },
+                  "build_type": {
+                    "enum": [
+                      "debug",
+                      "release",
+                      "relwithdebinfo",
+                      "minsize"
+                    ]
+                  },
+                  "features": {
+                    "type": "object"
+                  },
+                  "linkage": {
+                    "enum": [
+                      "shared",
+                      "static"
+                    ]
+                  }
+                },
+                "required": [],
+                "type": "object"
+              },
+              "environment": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "provider": {
+                "enum": [
+                  "package",
+                  "system"
+                ]
+              },
+              "range": {
+                "type": "string"
+              },
+              "scope": {
+                "enum": [
+                  "shared",
+                  "private"
+                ]
+              }
+            },
+            "required": [
+              "range",
+              "provider"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "type": "object"
+    },
+    "dependency_scopes": {
+      "additionalProperties": {
+        "enum": [
+          "shared",
+          "private"
+        ]
+      },
+      "type": "object"
+    },
+    "description": {
+      "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+      "type": "string"
+    },
+    "directories": {
+      "items": {
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "exclude_paths": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "hooks": {
+      "additionalProperties": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "license": {
+      "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+      "type": "string"
+    },
+    "maintainer": {
+      "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+      "type": "string"
+    },
+    "name": {
+      "pattern": "^[a-z0-9][a-z0-9._-]*$",
+      "type": "string"
+    },
+    "pkg_type": {
+      "enum": [
+        "shared_library",
+        "static_library",
+        "executable",
+        "ros",
+        "resource",
+        "meta"
+      ]
+    },
+    "prerequisites": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "minLength": 1,
+        "pattern": "^[^\\u0000-\\u001f\\u007f]*$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "source_provenance": {
+      "additionalProperties": false,
+      "properties": {
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "type": {
+          "const": "git"
+        }
+      },
+      "required": [
+        "type",
+        "dirty"
+      ],
+      "type": "object"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "target": {
+      "additionalProperties": false,
+      "properties": {
+        "arch": {
+          "enum": [
+            "amd64",
+            "arm64",
+            "all"
+          ]
+        },
+        "cpp_abi": {
+          "type": "string"
+        },
+        "libc": {
+          "enum": [
+            "glibc",
+            "musl"
+          ]
+        },
+        "libc_min": {
+          "type": "string"
+        },
+        "loader": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "os": {
+          "type": "string"
+        },
+        "os_version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "os",
+        "os_version",
+        "arch",
+        "libc"
+      ],
+      "type": "object"
+    },
+    "type": {
+      "const": "xpkg"
+    },
+    "version": {
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "name",
+    "version",
+    "codename",
+    "pkg_type"
+  ],
+  "title": "xpn package metadata (xpkg.json)",
+  "type": "object"
+}

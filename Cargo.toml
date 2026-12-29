@@ -1,0 +1,43 @@
+[package]
+name = "xpn"
+version = "4.0.0"
+edition = "2021"
+description = "Offline package manager and deployer for C++ and ROS 2 artifacts"
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+repository = "https://github.com/wenxueanxianglai/xpn-rs"
+homepage = "https://github.com/wenxueanxianglai/xpn-rs"
+authors = ["xpn developers"]
+keywords = ["package-manager", "offline", "deployment", "ros2", "linux"]
+categories = ["command-line-utilities", "filesystem", "development-tools"]
+exclude = [".cargo/", "dist/"]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+walkdir = "2"
+tempfile = "3"
+regex = "1"
+libc = "0.2"
+
+[profile.release]
+# 保留符号表以便 release backtrace 定位 XPN 模块；不附加完整 DWARF 以控制体积。
+strip = "none"
+debug = 0
+lto = true
+
+[package.metadata.deb]
+maintainer = "xpn developers <xpn@localhost.localdomain>"
+section = "utils"
+priority = "optional"
+depends = "libc6, libgcc-s1"
+extended-description = "Build, bundle, install, upgrade, and roll back offline C++ and ROS packages."
+assets = [
+    ["target/release/xpn", "usr/bin/xpn", "755"],
+    ["LICENSE-MIT", "usr/share/doc/xpn/LICENSE-MIT", "644"],
+    ["LICENSE-APACHE", "usr/share/doc/xpn/LICENSE-APACHE", "644"],
+    ["THIRD_PARTY_NOTICES", "usr/share/doc/xpn/THIRD_PARTY_NOTICES", "644"],
+]

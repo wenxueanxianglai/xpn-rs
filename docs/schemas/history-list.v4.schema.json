@@ -1,0 +1,87 @@
+{
+  "$id": "https://xpn.local/schema/history-list.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "operations": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "completed": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "history_seq": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "install",
+              "remove",
+              "undo",
+              "noop",
+              "verify",
+              "plan",
+              "operation"
+            ]
+          },
+          "operate_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "source": {
+            "type": [
+              "object",
+              "string",
+              "null"
+            ]
+          },
+          "spec": {
+            "const": "xpn/4"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "succeeded",
+              "failed",
+              "recovered"
+            ]
+          },
+          "type": {
+            "const": "operation-summary"
+          }
+        },
+        "required": [
+          "spec",
+          "type",
+          "operate_id",
+          "history_seq",
+          "kind",
+          "status"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "history-list"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "operations"
+  ],
+  "title": "operation history list",
+  "type": "object"
+}

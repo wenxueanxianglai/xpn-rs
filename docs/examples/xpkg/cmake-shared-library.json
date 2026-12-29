@@ -1,0 +1,16 @@
+{
+  "spec": "xpn/4",
+  "name": "base-lib",
+  "version": "0.1.0",
+  "codename": "dev",
+  "type": "xpkg",
+  "pkg_type": "shared_library",
+  "description": "Example C++ shared library built with CMake",
+  "license": "MIT",
+  "maintainer": "dev <dev@example.com>",
+  "build_system": "cmake",
+  "cmake_args": ["-DBUILD_TESTING=OFF"],
+  "dependencies": {
+    "fmt": ">=9.0.0 <10.0.0"
+  }
+}

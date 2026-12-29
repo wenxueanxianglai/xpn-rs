@@ -1,0 +1,30 @@
+{
+  "$id": "https://xpn.local/schema/bump-result.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "outputs": {
+      "type": "object"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "status": {
+      "enum": [
+        "success",
+        "failed"
+      ]
+    },
+    "type": {
+      "const": "bump-result"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "status",
+    "outputs"
+  ],
+  "title": "bump-result",
+  "type": "object"
+}

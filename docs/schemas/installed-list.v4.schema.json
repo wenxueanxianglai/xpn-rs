@@ -1,0 +1,243 @@
+{
+  "$defs": {
+    "PkgInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "enum": [
+            "tar",
+            "deb"
+          ]
+        },
+        "build_config": {
+          "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+          "type": "object"
+        },
+        "build_config_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "build_id": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "type": "string"
+        },
+        "codename": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "dependencies": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "range": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "range"
+            ],
+            "type": "object"
+          },
+          "type": "object"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "install_fingerprint": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "installed_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "ledger_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "license": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "maintainer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "operation_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "package_file": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "prerequisites": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "provider": {
+          "enum": [
+            "package",
+            "system"
+          ]
+        },
+        "scope": {
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "source_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "source_provenance": {
+          "additionalProperties": false,
+          "properties": {
+            "branch": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "commit": {
+              "pattern": "^[0-9a-f]{40}$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "dirty": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "git"
+            }
+          },
+          "required": [
+            "type",
+            "dirty"
+          ],
+          "type": "object"
+        },
+        "status": {
+          "enum": [
+            "installed",
+            "reinstalling",
+            "removing",
+            "broken"
+          ]
+        },
+        "version": {
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "provider",
+        "source_id",
+        "version",
+        "codename",
+        "build_id",
+        "build_config_hash",
+        "as",
+        "sha256",
+        "package_file",
+        "dependencies",
+        "prerequisites",
+        "installed_at",
+        "status",
+        "install_fingerprint",
+        "operation_id",
+        "ledger_sha256"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://xpn.local/schema/installed-list.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "baseline": {
+      "additionalProperties": {
+        "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "command": {
+      "const": "list"
+    },
+    "environment_bindings": {
+      "items": {
+        "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "install_root": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "packages": {
+      "items": {
+        "$ref": "#/$defs/PkgInfo"
+      },
+      "type": "array"
+    },
+    "pending_operations": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "release": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": "object"
+    },
+    "revision": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "installed-list"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "command",
+    "install_root",
+    "revision",
+    "baseline",
+    "packages",
+    "environment_bindings",
+    "pending_operations"
+  ],
+  "title": "installed package list",
+  "type": "object"
+}

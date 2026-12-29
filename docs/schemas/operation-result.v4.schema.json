@@ -1,0 +1,209 @@
+{
+ "$id": "https://xpn.local/schema/operation-result.v4.schema.json",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "XPN 4.0.0 operation-result (D08): carries plan_digest + plan_file_sha256 (archived plan.json file bytes SHA), no plan_sha256/input_plan_file_sha256.",
+ "properties": {
+  "command": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "command_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "dpkg_state": {
+   "additionalProperties": false,
+   "properties": {
+    "instance_id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "state": {
+     "enum": [
+      "ok",
+      "half_configured",
+      "failed"
+     ]
+    }
+   },
+   "required": [
+    "instance_id",
+    "state"
+   ],
+   "type": "object"
+  },
+  "error": {
+   "oneOf": [
+    {
+     "additionalProperties": false,
+     "properties": {
+      "category": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "code": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "detail": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "field": {
+       "type": [
+        "string",
+        "null"
+       ]
+      },
+      "message": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "retryable": {
+       "type": "boolean"
+      }
+     },
+     "required": [
+      "code",
+      "category",
+      "message"
+     ],
+     "type": "object"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "external_effects": {
+   "items": {
+    "additionalProperties": false,
+    "properties": {
+     "detail": {
+      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "type": "string"
+     },
+     "instance_id": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "kind": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "paths": {
+      "items": {
+       "pattern": "^/",
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "rolled_back": {
+      "const": false
+     },
+     "trigger": {
+      "enum": [
+       "pre_stage",
+       "post_stage",
+       "pre_commit",
+       "post_commit",
+       "post_install",
+       "pre_remove",
+       "post_remove"
+      ]
+     }
+    },
+    "required": [
+     "kind",
+     "instance_id",
+     "trigger",
+     "paths",
+     "rolled_back"
+    ],
+    "type": "object"
+   },
+   "type": "array"
+  },
+  "operate_id": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "outputs": {
+   "type": "object"
+  },
+  "parents": {
+   "items": {
+    "additionalProperties": false,
+    "properties": {
+     "operate_id": {
+      "minLength": 1,
+      "type": "string"
+     }
+    },
+    "required": [
+     "operate_id"
+    ],
+    "type": "object"
+   },
+   "type": "array"
+  },
+  "plan_digest": {
+   "pattern": "^sha256:[0-9a-f]{64}$",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "plan_file_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "recovery": {
+   "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+   "type": "object"
+  },
+  "spec": {
+   "const": "xpn/4"
+  },
+  "stage": {
+   "enum": [
+    "captured",
+    "preflight",
+    "execute",
+    "commit",
+    "finished"
+   ]
+  },
+  "status": {
+   "enum": [
+    "success",
+    "success_with_warnings",
+    "failed",
+    "recovered"
+   ]
+  },
+  "type": {
+   "const": "operation-result"
+  }
+ },
+ "required": [
+  "spec",
+  "type",
+  "operate_id",
+  "command",
+  "status",
+  "stage",
+  "outputs"
+ ],
+ "title": "operation result",
+ "type": "object"
+}

@@ -1,0 +1,15 @@
+{
+  "spec": "xpn/4",
+  "name": "calc-app",
+  "version": "0.1.0",
+  "codename": "dev",
+  "type": "xpkg",
+  "pkg_type": "executable",
+  "description": "Example CMake executable",
+  "license": "MIT",
+  "maintainer": "dev <dev@example.com>",
+  "build_system": "cmake",
+  "dependencies": {
+    "base-lib": "^0.1.0"
+  }
+}

@@ -1,0 +1,173 @@
+{
+ "$id": "https://xpn.local/schema/stage-manifest.v4.schema.json",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "XPN 4.0.0 stage manifest: plan_digest, Contract raw byte sha256 + semantic digest, build_environment_sha256 for ROS builds.",
+ "properties": {
+  "build_environment_sha256": {
+   "description": "D15/OC-003-F5: ROS/colcon builds require 64-hex canonical build_environment_sha256 binding environment policy/distribution/base/dependency-derived ordered overlays+stage/system digest/tools/whitelist; null/absent for non-ROS builds",
+   "pattern": "^[0-9a-f]{64}$",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "created_at": {
+   "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+   "type": "string"
+  },
+  "items": {
+   "items": {
+    "additionalProperties": false,
+    "properties": {
+     "gid": {
+      "minimum": 0,
+      "type": "integer"
+     },
+     "instance_id": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "file",
+       "link",
+       "dir"
+      ]
+     },
+     "mode": {
+      "maximum": 4095,
+      "minimum": 0,
+      "type": "integer"
+     },
+     "path": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "physical": {
+      "pattern": "^/",
+      "type": "string"
+     },
+     "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+     },
+     "size": {
+      "minimum": 0,
+      "type": "integer"
+     },
+     "source": {
+      "additionalProperties": false,
+      "properties": {
+       "member": {
+        "minLength": 1,
+        "type": "string"
+       },
+       "package": {
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "package",
+       "member"
+      ],
+      "type": "object"
+     },
+     "target": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "uid": {
+      "minimum": 0,
+      "type": "integer"
+     }
+    },
+    "required": [
+     "instance_id",
+     "path",
+     "physical",
+     "kind",
+     "mode",
+     "uid",
+     "gid",
+     "sha256",
+     "size",
+     "source"
+    ],
+    "type": "object"
+   },
+   "type": "array"
+  },
+  "manifest_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "media": {
+   "additionalProperties": false,
+   "properties": {
+    "contract_digest": {
+     "pattern": "^sha256:[0-9a-f]{64}$",
+     "type": "string"
+    },
+    "contract_sha256": {
+     "pattern": "^[0-9a-f]{64}$",
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "xpse",
+      "dir"
+     ]
+    },
+    "sha256": {
+     "pattern": "^[0-9a-f]{64}$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "kind",
+    "sha256",
+    "contract_sha256",
+    "contract_digest"
+   ],
+   "type": "object"
+  },
+  "plan_digest": {
+   "pattern": "^sha256:[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "spec": {
+   "const": "xpn/4"
+  },
+  "state_revision": {
+   "minimum": 0,
+   "type": "integer"
+  },
+  "state_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "tool_version": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "type": {
+   "const": "stage-manifest"
+  }
+ },
+ "required": [
+  "spec",
+  "type",
+  "plan_digest",
+  "media",
+  "state_revision",
+  "state_sha256",
+  "created_at",
+  "tool_version",
+  "items",
+  "manifest_sha256"
+ ],
+ "title": "stage output manifest",
+ "type": "object"
+}

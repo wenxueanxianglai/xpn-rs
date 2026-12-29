@@ -1,0 +1,446 @@
+{
+  "$defs": {
+    "Binding": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "definition": {
+                "properties": {
+                  "version_kind": {
+                    "const": "semver"
+                  }
+                },
+                "required": [
+                  "version_kind"
+                ]
+              }
+            },
+            "required": [
+              "definition"
+            ]
+          },
+          "then": {
+            "required": [
+              "detected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "definition": {
+                "properties": {
+                  "version_kind": {
+                    "const": "named"
+                  }
+                },
+                "required": [
+                  "version_kind"
+                ]
+              }
+            },
+            "required": [
+              "definition"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "detected_version"
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "build_root": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "definition": {
+          "additionalProperties": true,
+          "description": "Environment definition; runtime requires version_kind named/semver and preserves remaining fields.",
+          "properties": {
+            "version_kind": {
+              "enum": [
+                "named",
+                "semver"
+              ]
+            }
+          },
+          "required": [
+            "version_kind"
+          ],
+          "type": "object"
+        },
+        "definition_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "detected_version": {
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+          "type": "string"
+        },
+        "environment": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "string"
+        },
+        "instance_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "provider": {
+          "const": "system"
+        },
+        "root": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "target_root": {
+          "pattern": "^/",
+          "type": "string"
+        }
+      },
+      "required": [
+        "environment",
+        "provider",
+        "root",
+        "target_root",
+        "expected_version",
+        "definition_sha256",
+        "definition"
+      ],
+      "type": "object"
+    },
+    "PkgInfo": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "enum": [
+            "tar",
+            "deb"
+          ]
+        },
+        "build_config": {
+          "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+          "type": "object"
+        },
+        "build_config_hash": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "build_id": {
+          "pattern": "^[a-z0-9][a-z0-9-]*$",
+          "type": "string"
+        },
+        "codename": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "dependencies": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "range": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "range"
+            ],
+            "type": "object"
+          },
+          "type": "object"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "install_fingerprint": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "installed_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "ledger_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "license": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "maintainer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "operation_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "package_file": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "prerequisites": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "provider": {
+          "enum": [
+            "package",
+            "system"
+          ]
+        },
+        "scope": {
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "source_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "source_provenance": {
+          "additionalProperties": false,
+          "properties": {
+            "branch": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "commit": {
+              "pattern": "^[0-9a-f]{40}$",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "dirty": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "git"
+            }
+          },
+          "required": [
+            "type",
+            "dirty"
+          ],
+          "type": "object"
+        },
+        "status": {
+          "enum": [
+            "installed",
+            "reinstalling",
+            "removing",
+            "broken"
+          ]
+        },
+        "version": {
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "provider",
+        "source_id",
+        "version",
+        "codename",
+        "build_id",
+        "build_config_hash",
+        "as",
+        "sha256",
+        "package_file",
+        "dependencies",
+        "prerequisites",
+        "installed_at",
+        "status",
+        "install_fingerprint",
+        "operation_id",
+        "ledger_sha256"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://xpn.local/schema/installed-state.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "baseline": {
+      "additionalProperties": {
+        "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "environment_bindings": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Binding"
+      },
+      "propertyNames": {
+        "pattern": "^(?:[a-z0-9][a-z0-9._-]*/)?system:[a-z0-9][a-z0-9._-]*$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "generation": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "next_history_seq": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "packages": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PkgInfo"
+      },
+      "type": "object"
+    },
+    "pending_operations": {
+      "description": "Deprecated placeholder (D05/D07): stale entries are ignored on read; saves normalize to [] and the operations directory scan is authoritative.",
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "profile": {
+      "additionalProperties": false,
+      "properties": {
+        "default_strategy": {
+          "enum": [
+            "tar",
+            "deb"
+          ]
+        },
+        "name": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "rootdir": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sha256",
+        "rootdir",
+        "default_strategy"
+      ],
+      "type": "object"
+    },
+    "release": {
+      "additionalProperties": false,
+      "properties": {
+        "codename": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "codename"
+      ],
+      "type": "object"
+    },
+    "root": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "strategy_history": {
+      "additionalProperties": {
+        "additionalProperties": {
+          "enum": [
+            "tar",
+            "deb"
+          ]
+        },
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "type": {
+      "const": "installed-state"
+    },
+    "updated_at": {
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "root",
+    "generation",
+    "baseline",
+    "strategy_history",
+    "packages",
+    "environment_bindings",
+    "updated_at",
+    "next_history_seq",
+    "pending_operations"
+  ],
+  "title": "installed state (installed.json)",
+  "type": "object"
+}

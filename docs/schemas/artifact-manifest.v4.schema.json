@@ -1,0 +1,182 @@
+{
+ "$id": "https://xpn.local/schema/artifact-manifest.v4.schema.json",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "XPN 4.0.0 artifact manifest (D13/OC-003-F4/D08): items[].entries array with layer; plan_digest replaces plan_sha256.",
+ "properties": {
+  "build_environment_sha256": {
+   "description": "C-DEC-04 D15: ROS build environment sha256",
+   "pattern": "^[0-9a-f]{64}$",
+   "type": [
+    "string",
+    "null"
+   ]
+  },
+  "contract": {
+   "additionalProperties": false,
+   "properties": {
+    "digest": {
+     "pattern": "^sha256:[0-9a-f]{64}$",
+     "type": "string"
+    },
+    "sha256": {
+     "pattern": "^[0-9a-f]{64}$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "sha256",
+    "digest"
+   ],
+   "type": "object"
+  },
+  "created_at": {
+   "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+   "type": "string"
+  },
+  "items": {
+   "items": {
+    "additionalProperties": false,
+    "properties": {
+     "artifact": {
+      "pattern": "^/",
+      "type": "string"
+     },
+     "entries": {
+      "description": "OC-003-F4: sorted by layer(data before control) then path Unicode code point; readback entries bound into manifest_sha256",
+      "items": {
+       "additionalProperties": false,
+       "properties": {
+        "gid": {
+         "maximum": 4294967294,
+         "minimum": 0,
+         "type": "integer"
+        },
+        "kind": {
+         "enum": [
+          "file",
+          "directory",
+          "symlink",
+          "hardlink"
+         ]
+        },
+        "layer": {
+         "enum": [
+          "data",
+          "control"
+         ]
+        },
+        "mode": {
+         "maximum": 4095,
+         "minimum": 0,
+         "type": "integer"
+        },
+        "path": {
+         "minLength": 1,
+         "type": "string"
+        },
+        "sha256": {
+         "pattern": "^[0-9a-f]{64}$",
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "size": {
+         "minimum": 0,
+         "type": "integer"
+        },
+        "target": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "uid": {
+         "maximum": 4294967294,
+         "minimum": 0,
+         "type": "integer"
+        }
+       },
+       "required": [
+        "layer",
+        "path",
+        "kind",
+        "mode",
+        "uid",
+        "gid",
+        "size",
+        "sha256",
+        "target"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "instance_id": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "package_name": {
+      "minLength": 1,
+      "type": "string"
+     },
+     "sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+     },
+     "size": {
+      "minimum": 0,
+      "type": "integer"
+     },
+     "strategy": {
+      "enum": [
+       "tar",
+       "deb"
+      ]
+     }
+    },
+    "required": [
+     "instance_id",
+     "strategy",
+     "artifact",
+     "sha256",
+     "size",
+     "entries"
+    ],
+    "type": "object"
+   },
+   "type": "array"
+  },
+  "manifest_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "plan_digest": {
+   "pattern": "^sha256:[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "spec": {
+   "const": "xpn/4"
+  },
+  "stage_manifest_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "type": {
+   "const": "artifact-manifest"
+  }
+ },
+ "required": [
+  "spec",
+  "type",
+  "plan_digest",
+  "stage_manifest_sha256",
+  "contract",
+  "created_at",
+  "items",
+  "manifest_sha256"
+ ],
+ "title": "strategy output artifact manifest",
+ "type": "object"
+}

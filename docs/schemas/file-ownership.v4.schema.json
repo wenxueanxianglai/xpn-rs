@@ -1,0 +1,75 @@
+{
+  "$id": "https://xpn.local/schema/file-ownership.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "paths": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "gid": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "link",
+              "dir"
+            ]
+          },
+          "mode": {
+            "maximum": 4095,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "owners": {
+            "items": {
+              "pattern": "^(?:[a-z0-9][a-z0-9._-]*/)?package:[a-z0-9][a-z0-9._-]*#[a-z0-9][a-z0-9-]*$",
+              "type": "string"
+            },
+            "maxItems": 1,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "shared": {
+            "const": false
+          },
+          "uid": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "owners",
+          "kind",
+          "sha256",
+          "mode",
+          "uid",
+          "gid",
+          "shared"
+        ],
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "file-ownership"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "paths"
+  ],
+  "title": "physical path ownership index",
+  "type": "object"
+}
