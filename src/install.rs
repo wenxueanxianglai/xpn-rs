@@ -1408,30 +1408,39 @@ pub(crate) struct RemoveOwnerContext {
 
 /// 重新计算所有实例的 broken 状态：依赖恢复后必须清除 sticky broken。
 pub(crate) fn recompute_broken(state: &mut State) {
-    let statuses: BTreeMap<String, bool> = state
-        .packages
-        .iter()
-        .map(|(id, info)| {
-            let broken = info.dependencies.keys().any(|dependency| {
-                if dependency.starts_with("system:") || dependency.contains("/system:") {
-                    // system 依赖的绑定缺失同样构成 broken。
-                    return !state.environment_bindings.contains_key(dependency);
+    let max_rounds = state.packages.len() + 1;
+    for _ in 0..max_rounds {
+        let statuses: BTreeMap<String, bool> = state
+            .packages
+            .iter()
+            .map(|(id, info)| {
+                let broken = info.dependencies.keys().any(|dependency| {
+                    if dependency.starts_with("system:") || dependency.contains("/system:") {
+                        // system 依赖的绑定缺失同样构成 broken。
+                        return !state.environment_bindings.contains_key(dependency);
+                    }
+                    match state.packages.get(dependency) {
+                        None => true,
+                        Some(target) => target.status == Some(crate::state::PackageStatus::Broken),
+                    }
+                });
+                (id.clone(), broken)
+            })
+            .collect();
+        let mut changed = false;
+        for (id, broken) in statuses {
+            if let Some(info) = state.packages.get_mut(&id) {
+                if broken && info.status != Some(crate::state::PackageStatus::Broken) {
+                    info.status = Some(crate::state::PackageStatus::Broken);
+                    changed = true;
+                } else if !broken && info.status == Some(crate::state::PackageStatus::Broken) {
+                    info.status = Some(crate::state::PackageStatus::Installed);
+                    changed = true;
                 }
-                match state.packages.get(dependency) {
-                    None => true,
-                    Some(target) => target.status == Some(crate::state::PackageStatus::Broken),
-                }
-            });
-            (id.clone(), broken)
-        })
-        .collect();
-    for (id, broken) in statuses {
-        if let Some(info) = state.packages.get_mut(&id) {
-            if broken {
-                info.status = Some(crate::state::PackageStatus::Broken);
-            } else if info.status == Some(crate::state::PackageStatus::Broken) {
-                info.status = Some(crate::state::PackageStatus::Installed);
             }
+        }
+        if !changed {
+            break;
         }
     }
 }
@@ -2933,6 +2942,66 @@ mod tests {
             value["packages"]["app_a/package:dep#default"]["status"],
             "installed"
         );
+    }
+
+    #[test]
+    fn recompute_broken_clears_multi_hop_chain_against_map_order() {
+        fn pkg_dep(dep: &str, status: crate::state::PackageStatus) -> PkgInfo {
+            let mut info = PkgInfo::default();
+            info.name = dep.into();
+            info.version = "0.1.0".into();
+            info.build_id = "default".into();
+            info.strategy = "tar".into();
+            info.status = Some(status);
+            if !dep.is_empty() {
+                info.dependencies.insert(
+                    dep.to_string(),
+                    ResolvedDependency {
+                        name: dep.into(),
+                        range: "0.1.0".into(),
+                    },
+                );
+            }
+            info
+        }
+
+        let base = "package:z-base#default";
+        let mid = "package:m-mid#default";
+        let top = "package:a-top#default";
+        let mut state = State::default();
+        state.packages.insert(
+            base.into(),
+            pkg_dep("", crate::state::PackageStatus::Installed),
+        );
+        state.packages.insert(
+            mid.into(),
+            pkg_dep(base, crate::state::PackageStatus::Broken),
+        );
+        state.packages.insert(
+            top.into(),
+            pkg_dep(mid, crate::state::PackageStatus::Broken),
+        );
+
+        recompute_broken(&mut state);
+        for id in [base, mid, top] {
+            assert_eq!(
+                state.packages[id].status,
+                Some(crate::state::PackageStatus::Installed),
+                "expected {} healed",
+                id
+            );
+        }
+
+        state.packages.remove(base);
+        recompute_broken(&mut state);
+        for id in [mid, top] {
+            assert_eq!(
+                state.packages[id].status,
+                Some(crate::state::PackageStatus::Broken),
+                "expected {} broken",
+                id
+            );
+        }
     }
 
     #[test]
