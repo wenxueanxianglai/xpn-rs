@@ -1061,7 +1061,23 @@ fn persist_operation_input(
             ));
         }
         let target = store_dir.join(format!("{}.zxp", package.sha256));
-        if !target.is_file() {
+        let (need_write, is_repair) = match std::fs::symlink_metadata(&target) {
+            Ok(meta) => {
+                if meta.is_file() && xpkg::sha256_file(&target)? == package.sha256 {
+                    (false, false)
+                } else {
+                    (true, true)
+                }
+            }
+            Err(_) => (true, false),
+        };
+        if need_write {
+            if is_repair {
+                crate::warn!(
+                    "包归档副本损坏或非普通文件，使用已验证介质包覆盖修复: {}",
+                    target.display()
+                );
+            }
             let temp = store_dir.join(format!(
                 ".{}.{}.tmp",
                 package.sha256,
@@ -1078,11 +1094,6 @@ fn persist_operation_input(
             std::fs::rename(&temp, &target).map_err(|e| {
                 xpkg::XpkgError::io_categorized("E_APPLY_FAILED", "apply", &e, format!("发布包归档副本失败: {}", e))
             })?;
-        } else if xpkg::sha256_file(&target)? != package.sha256 {
-            return crate::xpkg::err_categorized("E_APPLY_FAILED", "apply", format!(
-                "已存在包归档副本摘要损坏: {}",
-                package.instance_id
-            ));
         }
         package_materials.push(json!({
             "instance_id": package.instance_id,
