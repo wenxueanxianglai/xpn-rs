@@ -19,7 +19,7 @@ Protocol: `xpn/4` · Binary: `xpn` · Single offline CLI, no daemon, database, n
 
 ```bash
 cargo install xpn --locked
-xpn --version    # xpn 4.0.0
+xpn --version    # xpn 4.0.1
 ```
 
 Toolchain verified with Rust 1.97.0 and 1.100.1 on Linux. Building from source only needs a standard Rust toolchain and a linker; dependencies are pure Rust / crates.io crates (no OpenSSL C library build).
@@ -29,7 +29,7 @@ Toolchain verified with Rust 1.97.0 and 1.100.1 on Linux. Building from source o
 Prebuilt `.deb` packages are published with repository releases (built via `bash build_debs.sh` using `cargo-deb`):
 
 ```bash
-sudo dpkg -i xpn_4.0.0-1_amd64.deb
+sudo dpkg -i xpn_4.0.1-1_amd64.deb
 xpn --version
 ```
 

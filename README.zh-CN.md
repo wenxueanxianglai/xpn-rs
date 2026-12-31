@@ -19,7 +19,7 @@ XPN 是面向 Linux 上 C/C++、ROS 2 与嵌入式 Linux 软件交付的**离线
 
 ```bash
 cargo install xpn --locked
-xpn --version    # xpn 4.0.0
+xpn --version    # xpn 4.0.1
 ```
 
 工具链已在 Linux 上使用 Rust 1.97.0 与 1.100.1 验证。从源码构建只需要标准 Rust 工具链和链接器；依赖均为纯 Rust / crates.io crate（无需编译 OpenSSL C 库）。
@@ -29,7 +29,7 @@ xpn --version    # xpn 4.0.0
 预构建的 `.deb` 包随仓库 Release 发布（使用 `bash build_debs.sh` 通过 `cargo-deb` 构建）：
 
 ```bash
-sudo dpkg -i xpn_4.0.0-1_amd64.deb
+sudo dpkg -i xpn_4.0.1-1_amd64.deb
 xpn --version
 ```
 
