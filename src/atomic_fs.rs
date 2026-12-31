@@ -2292,20 +2292,19 @@ fn set_meta_fd(
     gid: u32,
     mtime: Option<i64>,
 ) -> crate::xpkg::Result<()> {
-    let rc = retry_eintr(|| unsafe { libc::fchmod(fd, mode as libc::mode_t) });
-    if rc != 0 {
+    let mut current: libc::stat = unsafe { std::mem::zeroed() };
+    if retry_eintr(|| unsafe { libc::fstat(fd, &mut current) }) != 0 {
         return crate::xpkg::err_categorized(
             "E_APPLY_FAILED",
             "apply",
             format!(
-                "无法设置 {} 的 mode {:o}: {}",
+                "无法读取 {} 的属性: {}",
                 path.display(),
-                mode,
                 std::io::Error::last_os_error()
             ),
         );
     }
-    if uid != unsafe { libc::geteuid() } || gid != unsafe { libc::getegid() } {
+    if current.st_uid != uid as libc::uid_t || current.st_gid != gid as libc::gid_t {
         let rc = retry_eintr(|| unsafe { libc::fchown(fd, uid, gid) });
         if rc != 0 {
             return crate::xpkg::err_categorized(
@@ -2320,6 +2319,19 @@ fn set_meta_fd(
                 ),
             );
         }
+    }
+    let rc = retry_eintr(|| unsafe { libc::fchmod(fd, mode as libc::mode_t) });
+    if rc != 0 {
+        return crate::xpkg::err_categorized(
+            "E_APPLY_FAILED",
+            "apply",
+            format!(
+                "无法设置 {} 的 mode {:o}: {}",
+                path.display(),
+                mode,
+                std::io::Error::last_os_error()
+            ),
+        );
     }
     if let Some(seconds) = mtime {
         let times = [
@@ -2752,5 +2764,33 @@ mod tests {
             std::fs::read_to_string(nested.join("written.txt")).unwrap(),
             "written\n"
         );
+    }
+
+    #[test]
+    fn set_meta_in_reassigns_existing_nonroot_owner_and_keeps_setuid_when_root() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        if unsafe { libc::geteuid() } != 0 {
+            return;
+        }
+        let temp = setup();
+        let root = temp.path().canonicalize().unwrap();
+        let dir = root.join("bin");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o775)).unwrap();
+        let cdir = CString::new(dir.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::chown(cdir.as_ptr(), 1000, 1000) }, 0);
+        set_meta_in(&root, &dir, 0o755, 0, 0, None).unwrap();
+        let meta = std::fs::symlink_metadata(&dir).unwrap();
+        assert_eq!((meta.uid(), meta.gid()), (0, 0));
+        assert_eq!(meta.permissions().mode() & 0o7777, 0o755);
+
+        let file = root.join("bin/setuid-tool");
+        std::fs::write(&file, b"#!/bin/sh\n").unwrap();
+        let cfile = CString::new(file.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::chown(cfile.as_ptr(), 1000, 1000) }, 0);
+        set_meta_in(&root, &file, 0o4755, 0, 0, None).unwrap();
+        let meta = std::fs::symlink_metadata(&file).unwrap();
+        assert_eq!((meta.uid(), meta.gid()), (0, 0));
+        assert_eq!(meta.permissions().mode() & 0o7777, 0o4755);
     }
 }
