@@ -1,6 +1,6 @@
 [package]
 name = "xpn"
-version = "4.0.1"
+version = "4.0.2"
 edition = "2021"
 description = "Offline package manager and deployer for C++ and ROS 2 artifacts"
 license = "MIT OR Apache-2.0"
