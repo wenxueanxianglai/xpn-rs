@@ -616,7 +616,7 @@ logical_prefix / physical_prefix / strategy / paths
 action / install_fingerprint
 ```
 
-system provider 只进入 `environment_bindings`，不生成 zxp 安装 action。
+system provider 只进入逻辑环境绑定（`.xpn/environment-bindings.json`；`detected_version` 等观测值位于 `.xpn/environment-observations.json`），不生成 zxp 安装 action。
 check/dry-run 不创建状态、事务或 staging，也不自动恢复介质中的 publication journal。
 
 正式 install 使用同一计划逐实例执行，并将计划保存为：

@@ -1,0 +1,11 @@
+{
+  "spec": "xpn/4",
+  "type": "error",
+  "code": "E_LOCK_BUSY",
+  "category": "lock",
+  "command": "deploy",
+  "field": "install_root",
+  "message": "state lock is held",
+  "detail": null,
+  "retryable": true
+}

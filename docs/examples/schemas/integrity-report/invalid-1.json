@@ -1,0 +1,19 @@
+{
+  "spec": "xpn/4",
+  "type": "integrity-report",
+  "install_root": "/opt/app",
+  "revision": 7,
+  "items": [
+    {
+      "instance": "package:demo-app#release-shared",
+      "kind": "file",
+      "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "actual": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "status": "modified"
+    }
+  ],
+  "summary": {
+    "checked": 1,
+    "drift": 1
+  }
+}

@@ -21,12 +21,6 @@ pub enum PackageStatus {
 }
 
 impl PackageStatus {
-    pub const ALL: [PackageStatus; 4] = [
-        PackageStatus::Installed,
-        PackageStatus::Reinstalling,
-        PackageStatus::Removing,
-        PackageStatus::Broken,
-    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -106,262 +100,7 @@ fn validate_digest(value: &Value, field: &str) -> Result<()> {
     }
 }
 
-fn state_pointer(parts: &[&str]) -> String {
-    let mut pointer = String::new();
-    for part in parts {
-        pointer.push('/');
-        pointer.push_str(&part.replace('~', "~0").replace('/', "~1"));
-    }
-    pointer
-}
-
-fn state_field_missing(pointer: String, message: String) -> XpkgError {
-    crate::xpkg::coded_err("E_STATE_FIELD_MISSING", "state", Some(&pointer), message)
-}
-
-fn state_field_invalid(pointer: String, message: String) -> XpkgError {
-    crate::xpkg::coded_err("E_STATE_FIELD_INVALID", "state", Some(&pointer), message)
-}
-
-fn validate_required_fact_fields(
-    id: &str,
-    package: &serde_json::Map<String, Value>,
-) -> Result<()> {
-    for field in [
-        "source_id",
-        "codename",
-        "build_config_hash",
-        "sha256",
-        "package_file",
-        "installed_at",
-        "status",
-        "operation_id",
-        "ledger_sha256",
-    ] {
-        let pointer = state_pointer(&["packages", id, field]);
-        let Some(raw) = package.get(field) else {
-            return Err(state_field_missing(
-                pointer,
-                format!("实例 {} 缺少必填字段 {}", id, field),
-            ));
-        };
-        let Some(text) = raw.as_str().filter(|text| !text.is_empty()) else {
-            return Err(state_field_invalid(
-                pointer,
-                format!("实例 {} 的字段 {} 必须为非空字符串", id, field),
-            ));
-        };
-        match field {
-            "build_config_hash" | "sha256" | "ledger_sha256" => {
-                let valid = text.len() == 64
-                    && text
-                        .bytes()
-                        .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
-                if !valid {
-                    return Err(state_field_invalid(
-                        pointer,
-                        format!("实例 {} 的字段 {} 必须是 64 位小写 sha256", id, field),
-                    ));
-                }
-            }
-            "installed_at" => {
-                if !crate::xpkg::is_utc_iso8601(text)
-                    || text <= "1970-01-01T00:00:00Z"
-                {
-                    return Err(state_field_invalid(
-                        pointer,
-                        format!("实例 {} 的 installed_at 非法或未晚于 epoch: {}", id, text),
-                    ));
-                }
-            }
-            "status" => {
-                if !PackageStatus::ALL.iter().any(|status| status.as_str() == text) {
-                    return Err(state_field_invalid(
-                        pointer,
-                        format!("实例 {} 的 status 非法: {}", id, text),
-                    ));
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(())
-}
-
 impl State {
-    pub fn from_document(mut value: Value) -> Result<Self> {
-        if !crate::xpkg::spec_supported(value["spec"].as_str().unwrap_or("")) {
-            return Err(crate::xpkg::coded_err(
-                "E_VERSION_UNSUPPORTED",
-                "invalid_document",
-                Some("/spec"),
-                "installed-state 的 spec/type 必须为 xpn/4 installed-state",
-            ));
-        }
-        if value["type"] != "installed-state" {
-            return Err(crate::xpkg::coded_err(
-                "E_STATE_FIELD_INVALID",
-                "state",
-                Some("/type"),
-                "installed-state 的 spec/type 必须为 xpn/4 installed-state",
-            ));
-        }
-        let object = value
-            .as_object()
-            .ok_or_else(|| XpkgError::new_categorized("E_STATE_FAILED", "state", "installed-state 必须是对象".to_string()))?;
-        let allowed = [
-            "spec",
-            "type",
-            "release",
-            "profile",
-            "baseline",
-            "strategy_history",
-            "packages",
-            "environment_bindings",
-            "pending_operations",
-            "root",
-            "generation",
-            "updated_at",
-            "next_history_seq",
-        ];
-        if let Some(field) = object
-            .keys()
-            .find(|field| !allowed.contains(&field.as_str()))
-        {
-            return crate::xpkg::err_categorized("E_STATE_FAILED", "state", format!("installed-state 包含未知字段 {}", field));
-        }
-        for field in [
-            "root",
-            "generation",
-            "baseline",
-            "strategy_history",
-            "packages",
-            "environment_bindings",
-            "updated_at",
-            "next_history_seq",
-            "pending_operations",
-        ] {
-            let pointer = state_pointer(&[field]);
-            let Some(raw) = object.get(field) else {
-                return Err(state_field_missing(
-                    pointer,
-                    format!("installed-state 缺少必填字段 {}", field),
-                ));
-            };
-            if raw.is_null() {
-                return Err(state_field_missing(
-                    pointer,
-                    format!("installed-state 必填字段 {} 不能为 null", field),
-                ));
-            }
-            let type_ok = match field {
-                "root" | "updated_at" => raw.is_string(),
-                "generation" | "next_history_seq" => raw.as_u64().is_some(),
-                "baseline" | "strategy_history" | "packages" | "environment_bindings" => {
-                    raw.is_object()
-                }
-                "pending_operations" => raw.is_array(),
-                _ => true,
-            };
-            if !type_ok {
-                return Err(state_field_missing(
-                    pointer,
-                    format!("installed-state 必填字段 {} 类型不符合 xpn/4 Schema", field),
-                ));
-            }
-        }
-        if let Some(root) = object.get("root").and_then(Value::as_str) {
-            if !root.starts_with('/') {
-                return Err(state_field_invalid(
-                    state_pointer(&["root"]),
-                    "installed-state.root 必须是绝对路径".to_string(),
-                ));
-            }
-        }
-        if let Some(updated_at) = object.get("updated_at").and_then(Value::as_str) {
-            if !crate::xpkg::is_utc_iso8601(updated_at) {
-                return Err(state_field_invalid(
-                    state_pointer(&["updated_at"]),
-                    format!("installed-state.updated_at 非法: {}", updated_at),
-                ));
-            }
-        }
-        if let Some(next_history_seq) = object.get("next_history_seq").and_then(Value::as_u64) {
-            if next_history_seq < 1 {
-                return Err(state_field_invalid(
-                    state_pointer(&["next_history_seq"]),
-                    "installed-state.next_history_seq 必须 >= 1".to_string(),
-                ));
-            }
-        }
-        let pending = object
-            .get("pending_operations")
-            .and_then(Value::as_array)
-            .ok_or_else(|| {
-            state_field_missing(
-                state_pointer(&["pending_operations"]),
-                "installed-state.pending_operations 必须是字符串数组".to_string(),
-            )
-        })?;
-        if pending.iter().any(|item| item.as_str().is_none()) {
-            return Err(state_field_invalid(
-                state_pointer(&["pending_operations"]),
-                "installed-state.pending_operations 必须是字符串数组".to_string(),
-            ));
-        }
-        let packages = value["packages"].as_object();
-        for (id, package) in packages.into_iter().flatten() {
-            let Some(package_object) = package.as_object() else {
-                return Err(state_field_invalid(
-                    state_pointer(&["packages", id]),
-                    format!("实例 {} 必须是对象", id),
-                ));
-            };
-            validate_required_fact_fields(id, package_object)?;
-            for field in [
-                "name",
-                "provider",
-                "version",
-                "build_id",
-                "as",
-                "dependencies",
-                "prerequisites",
-                "install_fingerprint",
-                "status",
-            ] {
-                if package.get(field).is_none() {
-                    return crate::xpkg::err_categorized("E_STATE_FAILED", "state", format!("实例 {} 缺少必填字段 {}", id, field));
-                }
-            }
-        }
-        for (id, binding) in value["environment_bindings"]
-            .as_object()
-            .into_iter()
-            .flatten()
-        {
-            for field in [
-                "environment",
-                "provider",
-                "root",
-                "target_root",
-                "expected_version",
-                "definition_sha256",
-                "definition",
-            ] {
-                if binding.get(field).is_none() {
-                    return crate::xpkg::err_categorized("E_STATE_FAILED", "state", format!("环境绑定 {} 缺少必填字段 {}", id, field));
-                }
-            }
-        }
-        let object = value.as_object_mut().unwrap();
-        object.remove("spec");
-        object.remove("type");
-        let state: State = serde_json::from_value(value)
-            .map_err(|error| XpkgError::io_categorized("E_STATE_FAILED", "state", &error, format!("installed-state 字段损坏: {}", error)))?;
-        state.validate()?;
-        Ok(state)
-    }
-
     pub(crate) fn validate_dependency_references(&self) -> Result<()> {
         self.validate_dependency_references_filtered(|_, _| true, &BTreeSet::new())
     }
@@ -568,6 +307,8 @@ fn validate_file_ledger_with_digest(
     let object = value
         .as_object()
         .ok_or_else(|| XpkgError::new_categorized("E_STATE_FAILED", "state", "文件账必须是对象".to_string()))?;
+    crate::schema::validate_value(value.clone(), "文件账", crate::schema::file_ledger())
+        .map_err(|e| XpkgError::new_categorized("E_STATE_FAILED", "state", e))?;
     let allowed = [
         "spec",
         "type",
@@ -904,20 +645,6 @@ fn valid_digest(value: &Value) -> std::result::Result<(), String> {
     }
 }
 
-impl State {
-    /// 恢复事务前业务字段；applied_media 高水位合并已移除。
-    pub fn restore_business_from(&mut self, before: &State) {
-        self.release = before.release.clone();
-        self.profile = before.profile.clone();
-        self.baseline = before.baseline.clone();
-        self.strategy_history = before.strategy_history.clone();
-        self.packages = before.packages.clone();
-        self.environment_bindings = before.environment_bindings.clone();
-        // 恢复后统一规范化为 []，不复活 before 中的 stale 数组。
-        self.pending_operations = Vec::new();
-    }
-}
-
 pub struct StateDb {
     pub dir: PathBuf,
     root: PathBuf,
@@ -972,20 +699,19 @@ impl StateDb {
             .as_u64()
             .ok_or_else(|| XpkgError::new_categorized("E_STATE_FAILED", "state", "state-revision 已损坏".to_string()))
     }
-    /// 规范的 canonical EmptyState；用于 plan/check 的只读 state_sha256。
+    /// 规范的 canonical 8 键空 installed-state；用于 plan/check 的只读 state_sha256。
     pub fn empty_state_value(&self) -> Value {
+        let digest = crate::command_stream::l2_digest(&[])
+            .unwrap_or_else(|_| "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945".to_string());
         json!({
             "spec": crate::xpkg::SPEC_VERSION,
             "type": "installed-state",
             "root": self.root.to_string_lossy(),
             "generation": 0,
-            "updated_at": "1970-01-01T00:00:00Z",
-            "next_history_seq": 1,
-            "baseline": {},
-            "strategy_history": {},
+            "source_l2_digest": digest,
             "packages": {},
-            "environment_bindings": {},
-            "pending_operations": [],
+            "package_files": {},
+            "installed_files": {},
         })
     }
     pub fn state_sha256(&self) -> Result<String> {
@@ -999,7 +725,17 @@ impl StateDb {
     }
     fn storage_fingerprint(&self) -> Result<String> {
         let mut entries: Vec<(String, String)> = Vec::new();
-        for name in ["installed.json", "state-revision", "next-operation-id", "environments.json", "successful-install.json"] {
+        for name in [
+            "installed.json",
+            "state-revision",
+            "next-operation-id",
+            "environments.json",
+            "successful-install.json",
+            "action-stream.json",
+            "state-meta.json",
+            "environment-bindings.json",
+            "environment-observations.json",
+        ] {
             let path = self.dir.join(name);
             if path.is_file() {
                 entries.push((name.to_string(), crate::xpkg::sha256_file(&path)?));
@@ -1069,38 +805,32 @@ impl StateDb {
             return Ok(State::default());
         }
         let value = crate::action::read_json(&path)?;
-        let state = State::from_document(value)?;
-        if let Some(root) = state.root.as_deref() {
-            if root != self.root.to_string_lossy() {
-                return crate::xpkg::err_categorized("E_STATE_FAILED", "state", format!(
-                    "安装根已迁移:状态记录为 {},当前为 {}",
-                    root,
-                    self.root.display()
-                ));
-            }
+        crate::installed::load_state_from_disk(self, value)
+    }
+    pub fn save_with_l2(&self, state: &State, l2_blocks: &[crate::command_stream::L2Block]) -> Result<()> {
+        let mut normalized = state.clone();
+        normalized.root = Some(self.root.to_string_lossy().to_string());
+        normalized.pending_operations = Vec::new();
+        if normalized.updated_at.is_none() {
+            normalized.updated_at = Some(now_iso()?);
         }
-        Ok(state)
+        if normalized.next_history_seq == 0 {
+            normalized.next_history_seq = self.next_history_seq()?;
+        }
+        let value = crate::installed::build_installed_state_value(
+            self,
+            &normalized,
+            normalized.generation,
+            l2_blocks,
+        )?;
+        crate::atomic_fs::create_dir_all_synced(&self.dir)?;
+        crate::command_stream::write_l2_projection(self, l2_blocks)?;
+        crate::installed::write_main_sidecars(self, &normalized)?;
+        crate::action::write_json_atomic(&self.state_file(), &value)
     }
     pub fn save(&self, state: &State) -> Result<()> {
-        let mut value = serde_json::to_value(state).unwrap();
-        value["spec"] = json!(crate::xpkg::SPEC_VERSION);
-        value["type"] = json!("installed-state");
-        value["root"] = json!(self.root.to_string_lossy());
-        if value["updated_at"].is_null() {
-            value["updated_at"] = json!(now_iso()?);
-        }
-        if value["next_history_seq"].as_u64().unwrap_or(0) == 0 {
-            value["next_history_seq"] = json!(self.next_history_seq()?);
-        }
-        // 成功写回统一规范化为 []，不传播旧 stale pending 值。
-        value["pending_operations"] = json!([]);
-        let state = State::from_document(value)?;
-        state.validate()?;
-        crate::atomic_fs::create_dir_all_synced(&self.dir)?;
-        let mut value = serde_json::to_value(&state).unwrap();
-        value["spec"] = json!(crate::xpkg::SPEC_VERSION);
-        value["type"] = json!("installed-state");
-        crate::action::write_json_atomic(&self.state_file(), &value)
+        let blocks = crate::command_stream::fold_l1_from_disk(self)?;
+        self.save_with_l2(state, &blocks)
     }
     pub fn next_history_seq(&self) -> Result<u64> {
         let counter = self.dir.join("next-operation-id");
@@ -1135,18 +865,6 @@ impl StateDb {
         state.updated_at = Some(now_iso()?);
         state.next_history_seq = self.next_history_seq()?;
         Ok(generation)
-    }
-    /// 恢复后把 generation 与已恢复的 revision 对齐（不制造新的提交代数）。
-    pub fn stamp_recovered_state(&self, state: &mut State) -> Result<()> {
-        state.root = Some(self.root.to_string_lossy().to_string());
-        state.generation = self.revision()?;
-        // 恢复必须保持 state.before 的业务字节不变（包含 next_history_seq），
-        // 以便外部 Plan 的 state_sha256 前置条件在事务重试时仍成立；
-        // 下一次成功提交会按真实操作计数器重新戳记 next_history_seq。
-        if state.next_history_seq == 0 {
-            state.next_history_seq = self.next_history_seq()?;
-        }
-        Ok(())
     }
     fn ledger_path(&self, instance_id: &str) -> Result<PathBuf> {
         Ok(self
@@ -1461,7 +1179,7 @@ mod save_tests {
     use super::*;
 
     #[test]
-    fn save_normalizes_stale_pending_operations_to_empty_array() {
+    fn save_writes_strict_eight_key_installed_state_without_legacy_fields() {
         let directory = tempfile::tempdir().unwrap();
         let db = StateDb::at(directory.path());
         db.ensure_dir().unwrap();
@@ -1473,6 +1191,37 @@ mod save_tests {
         state.pending_operations = vec!["stale-legacy-id".to_string()];
         db.save(&state).unwrap();
         let saved = crate::action::read_json(&db.state_file()).unwrap();
-        assert_eq!(saved["pending_operations"], serde_json::json!([]));
+        let keys: Vec<&str> = saved
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                "generation",
+                "installed_files",
+                "package_files",
+                "packages",
+                "root",
+                "source_l2_digest",
+                "spec",
+                "type"
+            ]
+        );
+        for legacy in [
+            "pending_operations",
+            "updated_at",
+            "status",
+            "broken",
+            "baseline",
+            "strategy_history",
+            "environment_bindings",
+        ] {
+            assert!(!saved.as_object().unwrap().contains_key(legacy));
+        }
+        let loaded = db.load().unwrap();
+        assert!(loaded.packages.is_empty());
     }
 }

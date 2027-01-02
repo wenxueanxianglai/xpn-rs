@@ -1,0 +1,10 @@
+{
+  "spec": "xpn/4",
+  "type": "command",
+  "command": "sign",
+  "effective": false,
+  "in": "plan.json",
+  "artifacts": "./artifacts",
+  "media": "./media",
+  "instance": "package:demo-app#release-shared"
+}

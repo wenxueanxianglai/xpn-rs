@@ -1,0 +1,93 @@
+{
+  "$id": "https://xpn.local/schema/operation.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "command": {
+      "type": "object"
+    },
+    "command_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "deployment_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "history_seq": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "kind": {
+      "enum": [
+        "install",
+        "remove",
+        "undo",
+        "noop",
+        "verify",
+        "plan",
+        "operation"
+      ]
+    },
+    "media_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "operate_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "parent_operate_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "pid": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "signature": {
+      "type": "object"
+    },
+    "source": {
+      "type": [
+        "object",
+        "string",
+        "null"
+      ]
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "stage": {
+      "enum": [
+        "captured",
+        "preflight",
+        "execute",
+        "commit",
+        "finished"
+      ]
+    },
+    "status": {
+      "enum": [
+        "running",
+        "succeeded",
+        "failed",
+        "recovered"
+      ]
+    },
+    "type": {
+      "const": "operation"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "operate_id",
+    "history_seq",
+    "kind",
+    "status",
+    "stage"
+  ],
+  "title": "operation identity",
+  "type": "object"
+}

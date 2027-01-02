@@ -35,20 +35,15 @@ fn verify_inner(contract: &Contract, media_root: &Path, state: &State) -> Result
             media_root.display()
         ));
     }
-    let lock: Value = crate::action::read_json(&lock_path)?;
-    if lock.get("release").is_some() && index.get("release") != lock.get("release") {
+    let lock = crate::resolve::load_lock(&lock_path, "E_PREFLIGHT_FAILED", "preflight")?;
+    if lock.release.is_some() && index.release != lock.release {
         return crate::xpkg::err_categorized("E_PREFLIGHT_FAILED", "preflight", "index 与 lock 的 release 宣称不一致".to_string());
     }
     let selected = crate::resolve::selected_entries_with_ids(&index, &lock)?;
-    let order: Vec<String> = serde_json::from_value(lock["install_order"].clone())
-        .map_err(|e| XpkgError::io_categorized("E_PREFLIGHT_FAILED", "preflight", &e, format!("lock install_order 非法: {}", e)))?;
+    let order: Vec<String> = lock.install_order.clone();
     let entries: BTreeMap<String, IndexEntry> = selected.into_iter().collect();
     let catalog = load_catalog(media_root)?;
-    let bindings: Vec<Value> = match lock.get("environment_bindings") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(items)) => items.clone(),
-        Some(_) => return crate::xpkg::err_categorized("E_PREFLIGHT_FAILED", "preflight", "lock environment_bindings 必须是数组（零兼容）".to_string()),
-    };
+    let bindings: Vec<Value> = lock.environment_bindings.clone();
 
     // 契约只能覆盖介质 lock 已解析的实例，不能引入额外包。
     for package in &contract.packages {
@@ -249,6 +244,16 @@ fn load_catalog(media_root: &Path) -> Result<BTreeMap<String, Value>> {
     if catalog["spec"].as_str() != Some(xpkg::SPEC_VERSION) || catalog["type"] != "environments" {
         return crate::xpkg::err_categorized("E_PREFLIGHT_FAILED", "preflight", format!("环境目录 spec/type 不符: {}", path.display()));
     }
+    crate::env_schema::validate_envelope(&catalog)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_PREFLIGHT_FAILED", "preflight", format!("环境目录 envelope 非法: {}", e)))?;
+    let Some(env_object) = catalog["environments"].as_object() else {
+        return crate::xpkg::err_categorized("E_PREFLIGHT_FAILED", "preflight", format!("环境目录缺少对象 environments: {}", path.display()));
+    };
+    for (key, def) in env_object {
+        if let Err(error) = crate::index::validate_environment_definition(def, key) {
+            return crate::xpkg::err_categorized("E_PREFLIGHT_FAILED", "preflight", format!("环境目录 {} 条目非法: {}", path.display(), error));
+        }
+    }
     let mut catalog: BTreeMap<String, Value> = catalog["environments"]
         .as_object()
         .cloned()
@@ -414,23 +419,18 @@ fn resolve_dependencies(
 /// 已安装状态需要的依赖实例映射与版本范围。
 pub fn state_dependencies(media_root: &Path, state: &State) -> Result<DependencyMaps> {
     let index = crate::resolve::load_index(media_root)?;
-    let lock: Value = crate::action::read_json(&media_root.join("xp_lock.json"))?;
+    let lock = crate::resolve::load_lock(&media_root.join("xp_lock.json"), "E_PREFLIGHT_FAILED", "preflight")?;
     let selected = crate::resolve::selected_entries_with_ids(&index, &lock)?;
-    let order: Vec<String> = serde_json::from_value(lock["install_order"].clone())
-        .map_err(|e| XpkgError::io_categorized("E_PREFLIGHT_FAILED", "preflight", &e, format!("lock install_order 非法: {}", e)))?;
+    let order: Vec<String> = lock.install_order.clone();
     let entries: BTreeMap<String, IndexEntry> = selected.into_iter().collect();
-    let bindings: Vec<Value> = match lock.get("environment_bindings") {
-        None | Some(Value::Null) => Vec::new(),
-        Some(Value::Array(items)) => items.clone(),
-        Some(_) => return crate::xpkg::err_categorized("E_PREFLIGHT_FAILED", "preflight", "lock environment_bindings 必须是数组（零兼容）".to_string()),
-    };
+    let bindings: Vec<Value> = lock.environment_bindings.clone();
     resolve_dependencies(&order, &entries, &bindings, state)
 }
 
 /// 每个实例的 build_config（写回 installed-state，供 graph/show 使用）。
 pub fn build_configs(media_root: &Path) -> Result<BTreeMap<String, Value>> {
     let index = crate::resolve::load_index(media_root)?;
-    let lock: Value = crate::action::read_json(&media_root.join("xp_lock.json"))?;
+    let lock = crate::resolve::load_lock(&media_root.join("xp_lock.json"), "E_PREFLIGHT_FAILED", "preflight")?;
     let selected = crate::resolve::selected_entries_with_ids(&index, &lock)?;
     Ok(selected
         .into_iter()

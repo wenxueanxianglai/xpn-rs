@@ -1,0 +1,16 @@
+{
+  "spec": "xpn/4",
+  "type": "environments",
+  "environments": {
+    "ros-humble": {
+      "name": "ros-humble",
+      "root": "/opt/ros/humble",
+      "version_kind": "semver",
+      "probe": {
+        "files": [
+          42
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "$id": "https://xpn.local/schema/stage-packages.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "packages": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "arch": {
+            "type": "string"
+          },
+          "codename": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "maintainer": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pkg_type": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "arch",
+          "codename",
+          "maintainer",
+          "description",
+          "pkg_type"
+        ],
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "probe_names": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "stage-packages"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "probe_names",
+    "packages"
+  ],
+  "title": "stage packages metadata",
+  "type": "object"
+}

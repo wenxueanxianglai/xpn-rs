@@ -20,5 +20,5 @@ This directory contains the English documentation set for XPN 4.0.0 (protocol `x
 
 ## Shared protocol assets
 
-- [JSON Schemas README (bilingual)](../schemas/README.md) — 38 `*.v4.schema.json` files
+- [JSON Schemas README (bilingual)](../schemas/README.md) — 43 `*.v4.schema.json` files
 - [xpkg configuration examples (bilingual)](../examples/xpkg/README.md) — ready-to-copy JSON examples

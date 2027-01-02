@@ -346,11 +346,13 @@ fn materialize_inner(
     if raw_sha != verified.contract_sha256()? {
         return crate::xpkg::err_categorized("E_STAGE_INVALID", "stage", "stage 复制的 Contract 原始字节摘要与门禁不符".to_string());
     }
-    let mut raw_contract_digest = contract.digest.clone();
-    if let Ok(mut parsed) = serde_json::from_slice::<crate::contract::Contract>(&raw_contract) {
-        parsed.recompute_digest()?;
-        raw_contract_digest = parsed.digest;
-    }
+    let contract_value = crate::json_io::parse_strict_json(&raw_contract, "contract.json")
+        .map_err(|e| xpkg::XpkgError::new_categorized("E_STAGE_INVALID", "stage", e))?;
+    let mut parsed: crate::contract::Contract =
+        crate::schema::from_value(contract_value, "contract.json", crate::schema::contract())
+            .map_err(|e| xpkg::XpkgError::new_categorized("E_STAGE_INVALID", "stage", e))?;
+    parsed.recompute_digest()?;
+    let raw_contract_digest = parsed.digest;
     if raw_contract_digest != contract.digest {
         return crate::xpkg::err_categorized("E_STAGE_INVALID", "stage", "stage Contract 语义 digest 校验失败".to_string());
     }
@@ -389,6 +391,8 @@ fn materialize_inner(
         "probe_names": probe_names,
         "packages": stage_packages,
     });
+    crate::schema::stage_packages().validate(&packages_document)
+        .map_err(|e| xpkg::XpkgError::new_categorized("E_STAGE_INVALID", "stage", format!("packages.json Schema 校验失败: {e}")))?;
     crate::action::write_json_atomic(&out.join("packages.json"), &packages_document)?;
 
     let media_sha256 = verified
@@ -414,6 +418,8 @@ fn materialize_inner(
     });
     let digest = manifest_digest(&manifest)?;
     manifest["manifest_sha256"] = json!(digest);
+    let manifest = crate::schema::validate_value(manifest, "stage-manifest.json", crate::schema::stage_manifest())
+        .map_err(|e| xpkg::XpkgError::new_categorized("E_STAGE_INVALID", "stage", e))?;
     let manifest_path = out.join("stage-manifest.json");
     crate::action::write_json_atomic(&manifest_path, &manifest)?;
     crate::info!("stage 输出: {} (media {})", out.display(), media.display());

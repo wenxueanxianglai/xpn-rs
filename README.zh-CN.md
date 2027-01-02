@@ -66,7 +66,7 @@ xpn check --installed --install_root ./installed --json
 xpn history list --install_root ./installed --json
 ```
 
-运行 `xpn --help` 或 `xpn <command> --help` 查看全部 26 个命令与参数。命令信封与 Schema 遵循 `xpn/4` 协议（38 个 JSON Schema）。
+运行 `xpn --help` 或 `xpn <command> --help` 查看全部 26 个命令与参数。命令信封与 Schema 遵循 `xpn/4` 协议（43 个 JSON Schema）。
 
 ## 环境变量
 
@@ -91,6 +91,10 @@ xpn history list --install_root ./installed --json
 内嵌在 crate 中的机器可读资产：
 
 - `assets/command.v4.schema.json` — 命令 JSON 信封的 JSON Schema（`xpn/4` 协议）
+- `assets/command-record.v4.schema.json` — L1 `command.json` 原始命令记录 JSON Schema
+- `assets/installed-state.v4.schema.json` — 8 键三表 `installed.json` 状态 JSON Schema
+- `assets/history-list.v4.schema.json` — `history list` 信封（L1 与 `--actions`）JSON Schema
+- `assets/environments.v4.schema.json` — `environments` 信封与定义 JSON Schema
 - `assets/commands/*.json` — 默认命令 JSON 示例（`build`、`pack`、`index`、`resolve`、`bundle`、`install`）
 - `assets/xprofile.json` — 内置默认部署 profile（编译期内嵌）
 

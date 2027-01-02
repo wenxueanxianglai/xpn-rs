@@ -1,0 +1,1248 @@
+{
+  "$defs": {
+    "Binding": {
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "definition": {
+                "properties": {
+                  "version_kind": {
+                    "const": "semver"
+                  }
+                },
+                "required": [
+                  "version_kind"
+                ]
+              }
+            },
+            "required": [
+              "definition"
+            ]
+          },
+          "then": {
+            "required": [
+              "detected_version"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "definition": {
+                "properties": {
+                  "version_kind": {
+                    "const": "named"
+                  }
+                },
+                "required": [
+                  "version_kind"
+                ]
+              }
+            },
+            "required": [
+              "definition"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "detected_version"
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "build_root": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "definition": {
+          "additionalProperties": true,
+          "description": "Environment definition; runtime requires version_kind named/semver and preserves remaining fields.",
+          "properties": {
+            "version_kind": {
+              "enum": [
+                "named",
+                "semver"
+              ]
+            }
+          },
+          "required": [
+            "version_kind"
+          ],
+          "type": "object"
+        },
+        "definition_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "detected_version": {
+          "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+          "type": "string"
+        },
+        "environment": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "string"
+        },
+        "instance_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "provider": {
+          "const": "system"
+        },
+        "root": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "target_root": {
+          "pattern": "^/",
+          "type": "string"
+        }
+      },
+      "required": [
+        "environment",
+        "provider",
+        "root",
+        "target_root",
+        "expected_version",
+        "definition_sha256",
+        "definition"
+      ],
+      "type": "object"
+    },
+    "HookSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "cwd": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "env": {
+          "additionalProperties": false,
+          "properties": {
+            "inherit": {
+              "type": "boolean"
+            },
+            "set": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            }
+          },
+          "required": [
+            "inherit"
+          ],
+          "type": "object"
+        },
+        "exclusive": {
+          "type": "boolean"
+        },
+        "failure": {
+          "enum": [
+            "fail",
+            "warn"
+          ]
+        },
+        "idempotent": {
+          "type": "boolean"
+        },
+        "instance_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "member": {
+          "pattern": "^hooks/",
+          "type": "string"
+        },
+        "order": {
+          "type": "integer"
+        },
+        "outputs": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "purity": {
+          "enum": [
+            "pure",
+            "bounded",
+            "impure"
+          ]
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "timeout": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "trigger": {
+          "enum": [
+            "pre_stage",
+            "post_stage",
+            "pre_commit",
+            "post_commit",
+            "post_install",
+            "pre_remove",
+            "post_remove"
+          ]
+        }
+      },
+      "required": [
+        "instance_id",
+        "trigger",
+        "member",
+        "sha256",
+        "timeout",
+        "failure",
+        "cwd",
+        "env",
+        "purity",
+        "outputs",
+        "order",
+        "idempotent",
+        "exclusive"
+      ],
+      "type": "object"
+    },
+    "PlanDirectory": {
+      "additionalProperties": false,
+      "properties": {
+        "empty": {
+          "type": "boolean"
+        },
+        "gid": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mode": {
+          "maximum": 4095,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "physical": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "uid": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "physical",
+        "mode",
+        "uid",
+        "gid",
+        "empty"
+      ],
+      "type": "object"
+    },
+    "PlanEntry": {
+      "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "file"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "sha256_final",
+              "size_final"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "link"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "sha256_final"
+                  ]
+                },
+                {
+                  "required": [
+                    "size_final"
+                  ]
+                }
+              ]
+            },
+            "required": [
+              "target"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "dir"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "sha256_final"
+                  ]
+                },
+                {
+                  "required": [
+                    "size_final"
+                  ]
+                },
+                {
+                  "required": [
+                    "target"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "gid": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "file",
+            "link",
+            "dir"
+          ]
+        },
+        "mode": {
+          "maximum": 4095,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mtime": {
+          "type": "integer"
+        },
+        "path": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "physical": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "sha256_final": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "size_final": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "substitute": {
+          "type": "boolean"
+        },
+        "target": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "uid": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "path",
+        "physical",
+        "kind",
+        "mode",
+        "uid",
+        "gid",
+        "mtime",
+        "substitute"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://xpn.local/schema/plan.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "install"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "then": {
+        "properties": {
+          "actions": {
+            "items": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "install",
+                    "upgrade",
+                    "downgrade",
+                    "reinstall",
+                    "skip"
+                  ]
+                }
+              }
+            }
+          },
+          "derived_from_created_at": {
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+            "type": "string"
+          },
+          "environment_bindings": {
+            "additionalProperties": {
+              "$ref": "#/$defs/Binding"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "contract",
+          "deployment_id",
+          "media"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "enum": [
+              "remove",
+              "undo"
+            ]
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "then": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "media"
+              ]
+            },
+            {
+              "required": [
+                "contract"
+              ]
+            }
+          ]
+        },
+        "properties": {
+          "derived_from_created_at": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "remove"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "then": {
+        "properties": {
+          "actions": {
+            "items": {
+              "properties": {
+                "action": {
+                  "const": "remove"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "target"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "enum": [
+              "install",
+              "undo"
+            ]
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "target"
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "const": "undo"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "then": {
+        "properties": {
+          "actions": {
+            "items": {
+              "properties": {
+                "action": {
+                  "const": "restore"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "source_operate_id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "command": {
+            "enum": [
+              "install",
+              "remove"
+            ]
+          }
+        },
+        "required": [
+          "command"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "source_operate_id"
+          ]
+        }
+      }
+    }
+  ],
+  "description": "XPN 4.0.0 Plan: P-DEC-06 removed generated_at; V-DEC-04 removed sequence/media_sequence/trust_digest anti-rollback; plan_digest is canonical content digest; command/action/field conditions match runtime Plan::validate (REQ-016-01 S1).",
+  "properties": {
+    "actions": {
+      "items": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "install",
+                    "upgrade",
+                    "downgrade",
+                    "reinstall",
+                    "skip"
+                  ]
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "then": {
+              "required": [
+                "install_fingerprint"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "remove",
+                    "restore"
+                  ]
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "install_fingerprint"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "install"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "then": {
+              "properties": {
+                "reason": {
+                  "const": "new"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "upgrade",
+                    "downgrade"
+                  ]
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "then": {
+              "properties": {
+                "reason": {
+                  "const": "version"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "const": "reinstall"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "then": {
+              "properties": {
+                "reason": {
+                  "enum": [
+                    "content",
+                    "layout",
+                    "strategy",
+                    "integrity",
+                    "dependency"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "action": {
+                  "enum": [
+                    "skip",
+                    "remove"
+                  ]
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            "then": {
+              "properties": {
+                "reason": {
+                  "const": "explicit"
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "action": {
+            "enum": [
+              "install",
+              "upgrade",
+              "downgrade",
+              "reinstall",
+              "skip",
+              "remove",
+              "restore"
+            ]
+          },
+          "build_environment_sha256": {
+            "description": "C-DEC-04 D15: ROS build environment sha256",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "build_id": {
+            "pattern": "^[a-z0-9][a-z0-9-]*$",
+            "type": "string"
+          },
+          "codename": {
+            "pattern": "^[a-z0-9][a-z0-9._-]*$",
+            "type": "string"
+          },
+          "conffiles": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "keep",
+                    "replace",
+                    "install",
+                    "purge"
+                  ]
+                },
+                "new": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "physical": {
+                  "pattern": "^/",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "physical",
+                "action"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "dependencies": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "range": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "range"
+              ],
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "directories": {
+            "items": {
+              "$ref": "#/$defs/PlanDirectory"
+            },
+            "type": "array"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/$defs/PlanEntry"
+            },
+            "type": "array"
+          },
+          "hooks": {
+            "items": {
+              "$ref": "#/$defs/HookSpec"
+            },
+            "type": "array"
+          },
+          "install_fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "instance_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "keep": {
+            "items": {
+              "pattern": "^/",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "license": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "logical_prefix": {
+            "pattern": "^/",
+            "type": "string"
+          },
+          "maintainer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "pattern": "^[a-z0-9][a-z0-9._-]*$",
+            "type": "string"
+          },
+          "physical_prefix": {
+            "pattern": "^/",
+            "type": "string"
+          },
+          "preconditions": {
+            "additionalProperties": false,
+            "properties": {
+              "instance_present": {
+                "type": "boolean"
+              },
+              "instance_state_sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "paths": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "expected": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "absent",
+                        "file",
+                        "dir",
+                        "link"
+                      ]
+                    },
+                    "path": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "kind",
+                    "expected"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "instance_present",
+              "instance_state_sha256",
+              "paths"
+            ],
+            "type": "object"
+          },
+          "reason": {
+            "enum": [
+              "new",
+              "version",
+              "content",
+              "layout",
+              "strategy",
+              "integrity",
+              "dependency",
+              "explicit",
+              "interrupted"
+            ]
+          },
+          "remove": {
+            "items": {
+              "pattern": "^/",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source_provenance": {
+            "additionalProperties": false,
+            "properties": {
+              "branch": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "commit": {
+                "pattern": "^[0-9a-f]{40}$",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "dirty": {
+                "type": "boolean"
+              },
+              "type": {
+                "const": "git"
+              }
+            },
+            "required": [
+              "type",
+              "dirty"
+            ],
+            "type": "object"
+          },
+          "strategy": {
+            "enum": [
+              "tar",
+              "deb"
+            ]
+          },
+          "version": {
+            "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance_id",
+          "name",
+          "version",
+          "codename",
+          "build_id",
+          "action",
+          "reason",
+          "strategy",
+          "logical_prefix",
+          "physical_prefix",
+          "preconditions",
+          "dependencies",
+          "entries",
+          "directories",
+          "remove",
+          "keep",
+          "conffiles",
+          "hooks"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "command": {
+      "enum": [
+        "install",
+        "remove",
+        "undo"
+      ]
+    },
+    "contract": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "deployment_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "derived_from_created_at": {
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "environment_bindings": {
+      "type": [
+        "object",
+        "array"
+      ]
+    },
+    "hooks": {
+      "items": {
+        "$ref": "#/$defs/HookSpec"
+      },
+      "type": "array"
+    },
+    "install_root": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "media": {
+      "additionalProperties": false,
+      "properties": {
+        "deployment_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "file": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "xpse",
+            "dir"
+          ]
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "notices": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "info",
+              "warning",
+              "error"
+            ]
+          },
+          "message": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "plan_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "plan_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "platform": {
+      "additionalProperties": false,
+      "properties": {
+        "arch": {
+          "enum": [
+            "amd64",
+            "arm64"
+          ]
+        },
+        "libc": {
+          "const": "glibc"
+        },
+        "libc_min": {
+          "type": "string"
+        },
+        "os": {
+          "const": "linux"
+        },
+        "os_version": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "arch",
+        "os",
+        "os_version",
+        "libc"
+      ],
+      "type": "object"
+    },
+    "preconditions": {
+      "additionalProperties": false,
+      "properties": {
+        "paths": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "expected": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "absent",
+                  "file",
+                  "dir",
+                  "link"
+                ]
+              },
+              "path": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "kind",
+              "expected"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "state_revision": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state_revision",
+        "state_sha256",
+        "paths"
+      ],
+      "type": "object"
+    },
+    "source_operate_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "target": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "tool_version": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "type": {
+      "const": "plan"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "command",
+    "plan_id",
+    "tool_version",
+    "install_root",
+    "platform",
+    "preconditions",
+    "actions",
+    "hooks",
+    "environment_bindings",
+    "notices",
+    "plan_digest",
+    "derived_from_created_at"
+  ],
+  "title": "xpn deployment plan",
+  "type": "object"
+}

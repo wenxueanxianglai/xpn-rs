@@ -1,0 +1,181 @@
+{
+  "$defs": {
+    "L2Block": {
+      "additionalProperties": false,
+      "properties": {
+        "actions": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "install",
+                  "remove"
+                ]
+              },
+              "instance_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "strategy": {
+                "enum": [
+                  "tar",
+                  "deb"
+                ]
+              },
+              "version": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "instance_id",
+              "action",
+              "version",
+              "strategy"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "block_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "input_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "install",
+            "remove"
+          ]
+        },
+        "metadata": {
+          "type": "object"
+        },
+        "origin_cmd_seq": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "origin_operate_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "target_instances": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "block_id",
+        "origin_cmd_seq",
+        "origin_operate_id",
+        "kind",
+        "actions",
+        "target_instances",
+        "metadata",
+        "input_sha256"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://xpn.local/schema/command-record.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "cmd_seq": {
+      "minimum": 1,
+      "type": "integer"
+    },
+    "command": {
+      "type": "object"
+    },
+    "created_at": {
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "type": "string"
+    },
+    "effect_kind": {
+      "enum": [
+        "push",
+        "empty",
+        "pop",
+        "none"
+      ]
+    },
+    "l2_block": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/L2Block"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "l2_digest_after": {
+      "anyOf": [
+        {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "operate_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "state_digest_after": {
+      "anyOf": [
+        {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "status": {
+      "enum": [
+        "running",
+        "committed",
+        "failed",
+        "recovered"
+      ]
+    },
+    "transaction_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "type": {
+      "const": "command-record"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "cmd_seq",
+    "operate_id",
+    "transaction_id",
+    "command",
+    "status",
+    "effect_kind",
+    "l2_block",
+    "l2_digest_after",
+    "state_digest_after",
+    "created_at"
+  ],
+  "title": "xpn L1 original command record",
+  "type": "object"
+}

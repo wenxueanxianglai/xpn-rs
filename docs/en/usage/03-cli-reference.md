@@ -67,7 +67,7 @@ Package into `.zxp`.
 - `--stage_source auto|build_pointer|external_stage` (default `auto`)
 - `--in_stage <dir>` (external complete payload root; mutually exclusive with `--in_build_pointer`)
 - `--in_build_pointer <file>` (build success pointer)
-- `--arch host|amd64|arm64|all` (default `host`; host resolves to the host architecture)
+- `--arch host|amd64|arm64` (default `host`; host resolves to the host architecture)
 - `--out <dir>` (default `<in>/xpn_out/dist`)
 - Output: `.zxp`; `--json` outputs an aggregate `type=operation-result`.
 
@@ -281,9 +281,11 @@ Common parameters:
 
 ### history list / history show / history diff
 
-- `history list`: `--install_root <root>` (default `/`)
-- `history show --operate_id <id>`: `--install_root <root>` (default `/`)
-- `history diff --operate_id <id>`: `--install_root <root>` (default `/`)
+- `history list`: `--install_root <root>` (default `/`), optional `--actions` and `--json`.
+- Default `history list` (L1 view, option A) lists all terminal L1 original command records of the current Epoch in ascending `cmd_seq` order: ordinary `install`/`remove`, every intermediate `undo` (`kind="undo"`, `effect_kind="pop"`), pure no-op (`effect_kind="empty"`), and in-transaction `failed`/`recovered` records; `status` is mapped to `succeeded`/`failed`/`recovered`, and entries carry `effect_kind` and `l2_digest_after`. `running` records are not listed (only reported in the pending warning). After a stack-empty undo atomically retires the whole `.xpn` via tombstone, the list is empty and old Epoch records are no longer kept.
+- `history list --actions` (L2 view) lists the current L2 effective action-block stack (bottom to top) and includes `blocks` plus the current `l2_digest` in JSON output; only non-popped push blocks are shown, excluding `undo`, no-op, and failed/recovered records.
+- `history show --operate_id <id>`: `--install_root <root>` (default `/`); queries one original command detail by L1 `operate_id`, including intermediate undo and failed/recovered directories; after Epoch retirement old records are not found and the command reports "record not found".
+- `history diff --operate_id <id>`: `--install_root <root>` (default `/`).
 - Output: `history-list`, `history`, `package-diff`; when a pending transaction is detected, outputs an unfinished-operation (recovery needed/state undetermined) warning to stderr, read-only without modifying state.
 - The `history` container itself is not counted among the 26 leaf commands (`list`/`show`/`diff` each count as 1).
 

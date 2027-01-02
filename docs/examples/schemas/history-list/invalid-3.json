@@ -1,0 +1,36 @@
+{
+  "spec": "xpn/4",
+  "type": "history-list",
+  "operations": [
+    {
+      "spec": "xpn/4",
+      "type": "operation-summary",
+      "operate_id": "000001-100-1",
+      "history_seq": 1,
+      "kind": "install",
+      "status": "succeeded",
+      "effect_kind": "replace",
+      "l2_digest_after": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "spec": "xpn/4",
+      "type": "operation-summary",
+      "operate_id": "000002-200-1",
+      "history_seq": 2,
+      "kind": "undo",
+      "status": "succeeded",
+      "effect_kind": "pop",
+      "l2_digest_after": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "spec": "xpn/4",
+      "type": "operation-summary",
+      "operate_id": "000003-300-1",
+      "history_seq": 3,
+      "kind": "install",
+      "status": "failed",
+      "effect_kind": "none",
+      "l2_digest_after": null
+    }
+  ]
+}

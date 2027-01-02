@@ -1,0 +1,202 @@
+{
+  "$id": "https://xpn.local/schema/file-ledger.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "conffiles": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "action_on_remove": {
+            "enum": [
+              "keep",
+              "purge"
+            ]
+          },
+          "gid": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "maximum": 4095,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sha256_current": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "sha256_initial": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pristine",
+              "modified",
+              "missing"
+            ]
+          },
+          "uid": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sha256_initial",
+          "sha256_current",
+          "mode",
+          "uid",
+          "gid",
+          "state",
+          "action_on_remove"
+        ],
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "deb_name": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "directories": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "gid": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mode": {
+            "maximum": 4095,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "uid": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "mode",
+          "uid",
+          "gid"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "files": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "gid": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "link"
+            ]
+          },
+          "mode": {
+            "maximum": 4095,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "mtime": {
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "size": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "uid": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sha256",
+          "size",
+          "mode",
+          "uid",
+          "gid",
+          "mtime",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "instance_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "ledger_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "links": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "logical_prefix": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "manager": {
+      "enum": [
+        "tar",
+        "deb"
+      ]
+    },
+    "operation_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "physical_prefix": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "root": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "file-ledger"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "instance_id",
+    "root",
+    "logical_prefix",
+    "physical_prefix",
+    "manager",
+    "files",
+    "links",
+    "conffiles",
+    "directories",
+    "operation_id",
+    "ledger_sha256"
+  ],
+  "title": "single instance file ledger",
+  "type": "object"
+}

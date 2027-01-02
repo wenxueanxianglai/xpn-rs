@@ -1,0 +1,17 @@
+{
+  "spec": "xpn/4",
+  "type": "history",
+  "operate_id": "000001-100-1",
+  "operation": {
+    "history_seq": 7
+  },
+  "result": {
+    "status": "success"
+  },
+  "packages": [
+    {
+      "instance_id": "package:demo-app#release-shared"
+    }
+  ],
+  "bindings": []
+}

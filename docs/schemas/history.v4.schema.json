@@ -4,14 +4,14 @@
   "additionalProperties": false,
   "properties": {
     "after": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
       "type": [
         "object",
         "null"
       ]
     },
     "before": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
       "type": [
         "object",
         "null"
@@ -19,13 +19,13 @@
     },
     "bindings": {
       "items": {
-        "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+        "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
         "type": "object"
       },
       "type": "array"
     },
     "input": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
       "type": [
         "string",
         "object"
@@ -36,46 +36,46 @@
       "type": "string"
     },
     "operation": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
       "type": "object"
     },
     "packages": {
       "items": {
-        "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+        "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
         "type": "object"
       },
       "type": "array"
     },
     "plan": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
       "type": [
         "object",
         "null"
       ]
     },
     "result": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
       "type": "object"
     },
     "spec": {
       "const": "xpn/4"
     },
     "state_after": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
       "type": [
         "object",
         "null"
       ]
     },
     "state_before": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
       "type": [
         "object",
         "null"
       ]
     },
     "transaction": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
       "type": [
         "object",
         "null"

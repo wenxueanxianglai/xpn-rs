@@ -1,0 +1,104 @@
+{
+  "$id": "https://xpn.local/schema/error.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "const": "E_LOCK_BUSY"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "then": {
+        "properties": {
+          "retryable": {
+            "const": true
+          }
+        },
+        "required": [
+          "retryable"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "code": {
+            "not": {
+              "const": "E_LOCK_BUSY"
+            }
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "then": {
+        "properties": {
+          "retryable": {
+            "const": false
+          }
+        },
+        "required": [
+          "retryable"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "category": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "code": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "command": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "detail": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "field": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "message": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "retryable": {
+      "type": "boolean"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "error"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "code",
+    "category",
+    "message",
+    "retryable"
+  ],
+  "title": "structured error envelope",
+  "type": "object"
+}

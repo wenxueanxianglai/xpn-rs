@@ -1,0 +1,12 @@
+{
+  "spec": "xpn/4",
+  "type": "operation",
+  "operate_id": "000001-100-1",
+  "history_seq": 7,
+  "kind": "install",
+  "status": "running",
+  "stage": "applying",
+  "pid": 100,
+  "command_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "media_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+}

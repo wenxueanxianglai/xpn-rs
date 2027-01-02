@@ -1,0 +1,25 @@
+{
+  "operate_id": "op-1",
+  "operation": "/tmp/xpn/operations/op-1/operation.json",
+  "status": "succeeded",
+  "record": {
+    "spec": "xpn/4",
+    "type": "pack-operation",
+    "operate_id": "op-1",
+    "status": "succeeded",
+    "stage": "finished",
+    "input": {
+      "arch": "amd64"
+    },
+    "output": {
+      "package": "/tmp/dist/app.zxp",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "error": null,
+    "history_seq": 1
+  },
+  "output": {
+    "package": "/tmp/dist/app.zxp",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}

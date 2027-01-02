@@ -2,37 +2,11 @@
   "$id": "https://xpn.local/schema/xpkg.v4.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "allOf": [
-    {
-      "if": {
-        "properties": {
-          "pkg_type": {
-            "const": "ros"
-          }
-        },
-        "required": [
-          "pkg_type"
-        ]
-      },
-      "then": {
-        "properties": {
-          "build_environment_sha256": {
-            "pattern": "^[0-9a-f]{64}$",
-            "type": "string"
-          }
-        },
-        "required": [
-          "build_environment_sha256"
-        ]
-      }
-    }
-  ],
   "properties": {
     "arch": {
       "enum": [
         "amd64",
-        "arm64",
-        "all"
+        "arm64"
       ]
     },
     "build": {
@@ -104,7 +78,7 @@
       "type": "string"
     },
     "build_environment_sha256": {
-      "description": "C-DEC-04 D15: ROS build environment sha256 (required for ROS, absent for non-ROS)",
+      "description": "C-DEC-04 D15: 64-hex ROS build environment sha256; optional on source xpkg.json before build, required on packed chain by validate_xpkg_build_environment",
       "pattern": "^[0-9a-f]{64}$",
       "type": [
         "string",
@@ -377,8 +351,7 @@
         "arch": {
           "enum": [
             "amd64",
-            "arm64",
-            "all"
+            "arm64"
           ]
         },
         "cpp_abi": {

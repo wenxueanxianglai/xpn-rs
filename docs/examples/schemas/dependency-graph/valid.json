@@ -1,0 +1,22 @@
+{
+  "spec": "xpn/4",
+  "type": "dependency-graph",
+  "nodes": [
+    {
+      "id": "package:demo-app#release-shared"
+    },
+    {
+      "id": "package:libbase#release-shared"
+    }
+  ],
+  "edges": [
+    {
+      "from": "package:demo-app#release-shared",
+      "to": "package:libbase#release-shared"
+    }
+  ],
+  "order": [
+    "package:libbase#release-shared",
+    "package:demo-app#release-shared"
+  ]
+}

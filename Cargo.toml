@@ -10,7 +10,7 @@ homepage = "https://github.com/wenxueanxianglai/xpn-rs"
 authors = ["xpn developers"]
 keywords = ["package-manager", "offline", "deployment", "ros2", "linux"]
 categories = ["command-line-utilities", "filesystem", "development-tools"]
-exclude = [".cargo/", "dist/"]
+exclude = [".cargo/", "dist/", "tools/"]
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -22,6 +22,7 @@ walkdir = "2"
 tempfile = "3"
 regex = "1"
 libc = "0.2"
+boon = { version = "0.6", default-features = false }
 
 [profile.release]
 # 保留符号表以便 release backtrace 定位 XPN 模块；不附加完整 DWARF 以控制体积。

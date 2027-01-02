@@ -1,0 +1,161 @@
+{
+  "$id": "https://xpn.local/schema/trust.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "signature": {
+            "properties": {
+              "mode": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          }
+        },
+        "required": [
+          "signature"
+        ]
+      },
+      "then": {
+        "required": [
+          "acknowledged_by",
+          "acknowledged_at",
+          "reason"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "plan_signature": {
+            "properties": {
+              "mode": {
+                "const": "none"
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          }
+        },
+        "required": [
+          "plan_signature"
+        ]
+      },
+      "then": {
+        "required": [
+          "acknowledged_by",
+          "acknowledged_at",
+          "reason"
+        ]
+      }
+    }
+  ],
+  "properties": {
+    "acknowledged_at": {
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "type": "string"
+    },
+    "acknowledged_by": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "plan_signature": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithms": {
+          "items": {
+            "enum": [
+              "minisign",
+              "pgp"
+            ]
+          },
+          "type": "array"
+        },
+        "key_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_age_days": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "required",
+            "optional",
+            "none"
+          ]
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "reason": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "revoked_key_ids": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "signature": {
+      "additionalProperties": false,
+      "properties": {
+        "algorithms": {
+          "items": {
+            "enum": [
+              "minisign",
+              "pgp"
+            ]
+          },
+          "type": "array"
+        },
+        "key_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_age_days": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "mode": {
+          "enum": [
+            "required",
+            "optional",
+            "none"
+          ]
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "trust"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "signature"
+  ],
+  "title": "device trust policy (trust.json)",
+  "type": "object"
+}

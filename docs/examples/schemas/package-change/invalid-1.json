@@ -1,0 +1,16 @@
+{
+  "spec": "xpn/4",
+  "type": "package-change",
+  "instance_id": "package:demo-app#release-shared",
+  "provider": "package",
+  "build_id": "release-shared",
+  "action": "update",
+  "new_strategy": "tar",
+  "new_root": "/opt/app",
+  "new_prefix": "/opt/demo",
+  "new_files": {
+    "manager": "tar"
+  },
+  "backup_hashes": {},
+  "external_effects": []
+}

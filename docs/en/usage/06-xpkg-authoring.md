@@ -10,7 +10,7 @@
 - `xpn build --in <project-dir>` and `xpn pack --in <project-dir>` read this file.
 - When you run `xpn build` / `xpn pack` in a source root, xpn recursively discovers all `xpkg.json` files and processes them in dependency topological order.
 - The JSON must be strictly valid: no comments, duplicate keys, or unknown fields are allowed; duplicate keys are reported with the field path.
-- On the source side, `arch` may be omitted; `xpn pack --arch amd64|arm64|all` injects `arch` into the packaged `.xpn/xpkg.json`.
+- On the source side, `arch` may be omitted; `xpn pack --arch amd64|arm64` injects `arch` into the packaged `.xpn/xpkg.json`.
 
 ## 2. Minimal working file
 
@@ -228,10 +228,10 @@ xpn pack --in . --arch amd64
 ```bash
 python3 - <<'PY'
 import json
-from jsonschema import Draft7Validator
+from jsonschema import Draft202012Validator
 schema = json.load(open("docs/schemas/xpkg.v4.schema.json"))
 value = json.load(open("path/to/xpkg.json"))
-Draft7Validator(schema).validate(value)
+Draft202012Validator(schema).validate(value)
 PY
 ```
 

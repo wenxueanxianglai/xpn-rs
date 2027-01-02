@@ -1,0 +1,8 @@
+{
+  "spec": "xpn/4",
+  "type": "create-result",
+  "status": "completed",
+  "outputs": {
+    "project": "created"
+  }
+}

@@ -36,12 +36,8 @@ impl MediaKind {
 /// 4.0.0 只有一条带 contract 的部署路径。可信介质必须携带
 /// `contract.deployment_id`；不存在 contract digest 或 legacy 共享作用域回退。
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct VerifiedPackage {
-    pub instance_id: String,
-    pub file: String,
     pub path: PathBuf,
-    pub sha256: String,
 }
 
 /// 只能由 `TrustGate::open` 构造；字段私有，外部模块无法伪造。
@@ -54,8 +50,6 @@ pub struct VerifiedMedia {
     /// 已验证的签名信封。`signature()` 是验签审计结果；输出层需要
     /// `subject.expires_at` 等原始字段时只能用这里保存的信封，不能按输入路径
     /// 重建 sidecar（目录介质没有 `<dir>.xpse.sig`）。
-    #[allow(dead_code)]
-    envelope: Option<Value>,
     source_copy: Option<PathBuf>,
     contract: Option<Contract>,
     contract_sha256: Option<String>,
@@ -88,12 +82,6 @@ impl VerifiedMedia {
 
     pub fn trust_audit(&self) -> Value {
         self.trust.audit_document()
-    }
-
-    /// 门禁阶段实际验过的签名信封（sidecar 原始内容）。
-    #[allow(dead_code)]
-    pub fn envelope(&self) -> Option<&Value> {
-        self.envelope.as_ref()
     }
 
     /// 门禁阶段复制的 .xpse（来自私有临时目录），用于持久化审计副本。
@@ -298,7 +286,6 @@ impl TrustGate {
             root,
             media_sha256: Some(media_sha256),
             signature: None,
-            envelope: None,
             source_copy: None,
             contract: Some(contract),
             contract_sha256,
@@ -322,7 +309,7 @@ impl TrustGate {
             return crate::xpkg::err_categorized("E_TRUSTGATE_FAILED", "trust", "介质在门禁读取期间发生变化".to_string());
         }
 
-        let (signature, envelope) = self.verify_signature(&copy, input)?;
+        let (signature, _envelope) = self.verify_signature(&copy, input)?;
         check_sha256_sidecar(input, &input_sha256)?;
 
         let root = temp.path().join("root");
@@ -357,7 +344,6 @@ impl TrustGate {
             root,
             media_sha256: Some(input_sha256),
             signature,
-            envelope,
             source_copy: Some(copy),
             contract: Some(contract),
             contract_sha256,
@@ -642,8 +628,7 @@ fn read_contract_optional(root: &Path) -> Result<(Option<Contract>, Option<Strin
     }
     let (contract_value, bytes) =
         crate::json_io::read_strict_json_and_bytes_for(&path, "E_TRUSTGATE_FAILED", "trust")?;
-    let mut contract: Contract = serde_json::from_value(contract_value)
-        .map_err(|e| XpkgError::io_categorized("E_TRUSTGATE_FAILED", "trust", &e, format!("contract.json 非法: {}", e)))?;
+    let mut contract: Contract = crate::contract::from_schema_value(contract_value, "E_TRUSTGATE_FAILED", "trust")?;
     contract.validate()?;
     let stored = contract.digest.clone();
     contract.recompute_digest()?;
@@ -795,6 +780,8 @@ fn validate_media_manifest(root: &Path, contract: &Contract) -> Result<()> {
     {
         return crate::xpkg::err_categorized("E_TRUSTGATE_FAILED", "trust", format!("media.json 包含未知字段 {}", field));
     }
+    crate::schema::validate_value(manifest.clone(), "media.json", crate::schema::media())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRUSTGATE_FAILED", "trust", e))?;
     if manifest["tool_version"].as_str().unwrap_or("").is_empty() {
         return crate::xpkg::err_categorized("E_TRUSTGATE_FAILED", "trust", "media.json 缺少 tool_version");
     }
@@ -834,6 +821,8 @@ fn validate_unbundle_manifest(
     {
         return crate::xpkg::err_categorized("E_TRUSTGATE_FAILED", "trust", format!("unbundle media.json 包含未知字段 {}", field));
     }
+    crate::schema::validate_value(manifest.clone(), "media.json", crate::schema::unbundle_media())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRUSTGATE_FAILED", "trust", e))?;
     if manifest["source"]["kind"] != "xpse"
         || manifest["source"]["file"] != "source/source.xpse"
         || manifest["source"]["signature_file"] != "source/source.xpse.sig"
@@ -951,8 +940,7 @@ fn validate_packages(
     contract: &Contract,
 ) -> Result<BTreeMap<String, VerifiedPackage>> {
     let index = crate::resolve::load_index(root)?;
-    let index_entries: Vec<IndexEntry> = serde_json::from_value(index["packages"].clone())
-        .map_err(|error| XpkgError::io_categorized("E_TRUSTGATE_FAILED", "trust", &error, format!("index 非法: {}", error)))?;
+    let index_entries: Vec<IndexEntry> = index.packages.clone();
     let mut packages = BTreeMap::new();
     for package in &contract.packages {
         let path = locate_package(root, package)?;
@@ -1020,10 +1008,7 @@ fn validate_packages(
         packages.insert(
             package.instance_id.clone(),
             VerifiedPackage {
-                instance_id: package.instance_id.clone(),
-                file: package.file.clone(),
                 path,
-                sha256: actual,
             },
         );
     }
@@ -1036,8 +1021,7 @@ fn locate_package(root: &Path, package: &crate::contract::PackageSpec) -> Result
         return contained_package_path(root, &direct);
     }
     let index = crate::resolve::load_index(root)?;
-    let entries: Vec<IndexEntry> = serde_json::from_value(index["packages"].clone())
-        .map_err(|e| XpkgError::io_categorized("E_TRUSTGATE_FAILED", "trust", &e, format!("index 非法: {}", e)))?;
+    let entries: Vec<IndexEntry> = index.packages.clone();
     for entry in entries {
         if entry.file == package.file && entry.sha256 == package.sha256 {
             let path = source_package_path(root, &entry, &index)?;
@@ -1083,6 +1067,8 @@ fn validate_package_members(
         &format!("包内 .xpn/hashes.json: {}", path.display()),
     )
     .map_err(|error| XpkgError::new_categorized("E_TRUSTGATE_FAILED", "trust", error.to_string()))?;
+    crate::internal_schema::payload_hashes().validate(&hashes)
+        .map_err(|error| crate::xpkg::XpkgError::new_categorized("E_TRUSTGATE_FAILED", "trust", format!("包内 hashes Schema 非法: {error}")))?;
     xpkg::validate_payload_hashes(&hashes)?;
     for (relative, expected) in hashes["files"].as_object().into_iter().flatten() {
         let member = format!("payload/{}", relative);

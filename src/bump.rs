@@ -56,6 +56,11 @@ pub fn run_bump(source: &Path, part: Option<&str>, set_version: Option<&str>) ->
     };
     let work = tempfile::tempdir_in(source).map_err(|e| crate::xpkg::XpkgError::from_io_error("E_XPKG_INVALID", "invalid_document", &e))?;
     let xpkg_temp = work.path().join("xpkg.json");
+    let xpkg_check = serde_json::to_value(&xpkg)
+        .map_err(|e| crate::xpkg::XpkgError::from_io_error("E_XPKG_INVALID", "invalid_document", &e))?;
+    crate::schema::xpkg()
+        .validate(&xpkg_check)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_XPKG_INVALID", "invalid_document", format!("bump xpkg.json Schema 校验失败: {e}")))?;
     std::fs::write(
         &xpkg_temp,
         serde_json::to_string_pretty(&xpkg).unwrap() + "\n",

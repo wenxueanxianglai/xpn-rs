@@ -1,0 +1,84 @@
+{
+  "$id": "https://xpn.local/schema/archive-manifest.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "contract_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "contract_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "contracts": {
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "environments_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "lock_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "materials": {
+      "type": "object"
+    },
+    "media": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "operate_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "packages": {
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "plan_digest": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "plan_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "profile_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "scope": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "archive-manifest"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "operate_id",
+    "plan_digest",
+    "materials"
+  ],
+  "title": "operation archive manifest",
+  "type": "object"
+}

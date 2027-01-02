@@ -1,0 +1,17 @@
+{
+  "spec": "xpn/4",
+  "type": "verify-result",
+  "subject_type": "media",
+  "scope": "full",
+  "status": "verified",
+  "deployment_id": "demo-app",
+  "media_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "checks": {
+    "structure": true,
+    "content": true,
+    "contract": true,
+    "packages": true,
+    "manifest": true,
+    "path": true
+  }
+}

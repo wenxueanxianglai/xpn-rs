@@ -1,0 +1,92 @@
+{
+ "$id": "https://xpn.local/schema/plan-signature.v4.schema.json",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "description": "XPN 4.0.0 plan signature (D08/D11): plan signature subject uses plan_digest (sha256:<64hex>).",
+ "properties": {
+  "algorithm": {
+   "enum": [
+    "minisign",
+    "pgp"
+   ]
+  },
+  "signature": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "spec": {
+   "const": "xpn/4"
+  },
+  "subject": {
+   "additionalProperties": false,
+   "properties": {
+    "created_at": {
+     "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+     "type": "string"
+    },
+    "deployment_id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "expires_at": {
+     "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+     "type": "string"
+    },
+    "install_root": {
+     "pattern": "^/",
+     "type": "string"
+    },
+    "key_id": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "plan_digest": {
+     "pattern": "^sha256:[0-9a-f]{64}$",
+     "type": "string"
+    },
+    "revoked": {
+     "type": "boolean"
+    },
+    "spec": {
+     "const": "xpn/4"
+    },
+    "state_revision": {
+     "minimum": 0,
+     "type": "integer"
+    },
+    "state_sha256": {
+     "pattern": "^[0-9a-f]{64}$",
+     "type": "string"
+    },
+    "type": {
+     "const": "plan-signature-subject"
+    }
+   },
+   "required": [
+    "spec",
+    "type",
+    "plan_digest",
+    "install_root",
+    "deployment_id",
+    "state_revision",
+    "state_sha256",
+    "key_id",
+    "created_at",
+    "revoked"
+   ],
+   "type": "object"
+  },
+  "type": {
+   "const": "plan-signature"
+  }
+ },
+ "required": [
+  "spec",
+  "type",
+  "subject",
+  "algorithm",
+  "signature"
+ ],
+ "title": "plan signature envelope",
+ "type": "object"
+}

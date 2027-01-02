@@ -126,15 +126,9 @@ fn deps_from_sources(source: &Path) -> Result<BTreeMap<String, Vec<String>>> {
 fn deps_from_media(media: &Path) -> Result<BTreeMap<String, Vec<String>>> {
     let index = load_index(media)?;
     let mut deps = BTreeMap::new();
-    if let Some(packages) = index["packages"].as_array() {
-        for package in packages {
-            let name = package["name"].as_str().unwrap_or("").to_string();
-            let requirements = package["dependencies"]
-                .as_object()
-                .map(|object| object.keys().cloned().collect())
-                .unwrap_or_default();
-            deps.insert(name, requirements);
-        }
+    for package in &index.packages {
+        let requirements = package.dependencies.keys().cloned().collect();
+        deps.insert(package.name.clone(), requirements);
     }
     Ok(deps)
 }

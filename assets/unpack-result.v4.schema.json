@@ -1,0 +1,59 @@
+{
+  "$id": "https://xpn.local/schema/unpack-result.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "command": {
+      "enum": [
+        "unbundle",
+        "unpack"
+      ]
+    },
+    "files": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "in": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "links": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "out": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "unpack-result"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "command",
+    "in",
+    "out",
+    "files",
+    "links",
+    "warnings"
+  ],
+  "title": "unpack/unbundle result",
+  "type": "object"
+}

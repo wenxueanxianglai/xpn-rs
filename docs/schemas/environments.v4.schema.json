@@ -7,13 +7,51 @@
       "additionalProperties": {
         "additionalProperties": false,
         "properties": {
+          "bin_dirs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
           "build_root": {
             "pattern": "^/",
             "type": "string"
           },
+          "cmake_prefixes": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "include_dirs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "install_hint": {
+            "type": "string"
+          },
+          "library_dirs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
           "name": {
             "minLength": 1,
             "type": "string"
+          },
+          "pkg_config_dirs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
           },
           "probe": {
             "additionalProperties": false,
@@ -74,6 +112,13 @@
           "root": {
             "pattern": "^/",
             "type": "string"
+          },
+          "runtime_library_dirs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
           },
           "source_id": {
             "minLength": 1,

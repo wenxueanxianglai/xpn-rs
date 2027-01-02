@@ -1,0 +1,213 @@
+{
+  "$defs": {
+    "InstalledFileFact": {
+      "additionalProperties": false,
+      "properties": {
+        "conffile": {
+          "type": "boolean"
+        },
+        "gid": {
+          "maximum": 4294967294,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "file",
+            "link",
+            "dir"
+          ]
+        },
+        "mode": {
+          "maximum": 4095,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "package_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "size": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "uid": {
+          "maximum": 4294967294,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "package_id",
+        "kind",
+        "sha256",
+        "size",
+        "mode",
+        "uid",
+        "gid",
+        "target",
+        "conffile"
+      ],
+      "type": "object"
+    },
+    "PackageFact": {
+      "additionalProperties": false,
+      "properties": {
+        "as": {
+          "enum": [
+            "tar",
+            "deb"
+          ]
+        },
+        "build_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "codename": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "deb_name": {
+          "type": "string"
+        },
+        "dependencies": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "range": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "range"
+            ],
+            "type": "object"
+          },
+          "type": "object"
+        },
+        "name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "origin_cmd_seq": {
+          "minimum": 1,
+          "type": "integer"
+        },
+        "package_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "prerequisites": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "provider": {
+          "enum": [
+            "package",
+            "system"
+          ]
+        },
+        "scope": {
+          "type": "string"
+        },
+        "source_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "codename",
+        "build_id",
+        "package_sha256",
+        "provider",
+        "scope",
+        "source_id",
+        "as",
+        "dependencies",
+        "prerequisites",
+        "origin_cmd_seq"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://xpn.local/schema/installed-state.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "generation": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "installed_files": {
+      "additionalProperties": {
+        "$ref": "#/$defs/InstalledFileFact"
+      },
+      "type": "object"
+    },
+    "package_files": {
+      "additionalProperties": {
+        "items": {
+          "pattern": "^/",
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "type": "object"
+    },
+    "packages": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PackageFact"
+      },
+      "type": "object"
+    },
+    "root": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "source_l2_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "installed-state"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "root",
+    "generation",
+    "source_l2_digest",
+    "packages",
+    "package_files",
+    "installed_files"
+  ],
+  "title": "installed state (installed.json)",
+  "type": "object"
+}

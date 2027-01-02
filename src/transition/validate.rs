@@ -164,6 +164,8 @@ pub(super) fn validate_actual_against_chain(
             || info.build_id != expected.build_id
             || info.strategy != expected.strategy
             || info.sha256 != expected.sha256
+            || info.dependencies != expected.dependencies
+            || info.prerequisites != expected.prerequisites
         {
             return Err(unresolved(format!(
                 "实例状态与 Action Chain 重算结果不一致: {}",

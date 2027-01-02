@@ -4,181 +4,65 @@
 
 use super::*;
 
-pub(super) fn build_chain(db: &StateDb) -> Result<Vec<ChainNode>> {
-    let ops_root = db.dir.join("operations");
-    if !ops_root.is_dir() {
-        return Err(unresolved("没有可撤销的成功安装操作".to_string()));
-    }
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(&ops_root)
-        .map_err(|e| XpkgError::io_categorized("E_TRANSITION_FAILED", "transition", &e, format!("无法读取操作历史 {}: {}", ops_root.display(), e)))?
+/// 把 L2 命令块投影为合成 ChainNode（纯 fold 入口；不读旧 State 做业务回退）。
+impl ChainNode {
+pub(super) fn from_l2_block(db: &StateDb, block: &crate::command_stream::L2Block) -> Result<ChainNode> {
+    let dir = db.dir.join("operations").join(&block.origin_operate_id);
+    let plan_path = dir.join("plan.json");
+    let plan = if plan_path.is_file() {
+        let value = read_json(&plan_path)?;
+        crate::schema::plan()
+            .validate(&value)
+            .map_err(|e| corrupt(format!("plan.json Schema 校验失败: {e}")))?;
+        value
+    } else {
+        json!({"command": block.kind, "actions": []})
+    };
+    let result_path = dir.join("result.json");
+    let result = if result_path.is_file() {
+        let value = read_json(&result_path)?;
+        crate::schema::validate_value(value, "result.json", crate::schema::operation_result())
+            .map_err(corrupt)?
+    } else {
+        json!({})
+    };
+    let after_path = dir.join("state.after.json");
+    let state_after = if after_path.is_file() {
+        crate::installed::load_state_snapshot(db, &after_path)?
+    } else {
+        State::default()
+    };
+    let completed: Vec<String> = match block.kind.as_str() {
+        "install" => block
+            .actions
+            .iter()
+            .filter(|action| action.action == "install")
+            .map(|action| action.instance_id.clone())
+            .collect(),
+        _ => block.target_instances.clone(),
+    };
+    let authorized_affected = result["outputs"]["action_chain"]["authorized_affected_instances"]
+        .as_array()
+        .into_iter()
         .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.join("transaction.json").is_file())
+        .filter_map(Value::as_str)
+        .map(str::to_string)
         .collect();
-    let mut sequences = BTreeSet::new();
-    for dir in &dirs {
-        let Some(seq) = operation_sequence(dir) else {
-            continue;
-        };
-        if seq == 0 {
-            return Err(xpkg::coded_err(
-                "E_HISTORY_SEQ_INVALID",
-                "history",
-                None,
-                format!("history sequence 非法: {}", dir.display()),
-            ));
-        }
-        if !sequences.insert(seq) {
-            return Err(xpkg::coded_err(
-                "E_HISTORY_SEQ_INVALID",
-                "history",
-                None,
-                format!("history sequence 重复，拒绝撤销: {}", dir.display()),
-            ));
-        }
-    }
-    dirs.sort_by_key(|dir| operation_sequence(dir).unwrap_or(u64::MAX));
-    let mut nodes = Vec::new();
-    for dir in dirs {
-        let transaction = read_json(&dir.join("transaction.json"))?;
-        if transaction["status"].as_str() != Some("committed") {
-            continue;
-        }
-        if !dir.join("plan.json").is_file() {
-            return Err(unresolved(format!(
-                "旧历史操作缺少 plan.json，按 D-UR-02 A 拒绝: {}",
-                dir.display()
-            )));
-        }
-        let plan = read_json(&dir.join("plan.json"))?;
-        let result_path = dir.join("result.json");
-        if !result_path.is_file() {
-            return Err(missing(format!(
-                "操作缺少 result.json: {}",
-                dir.display()
-            )));
-        }
-        let result = read_json(&result_path)?;
-        let Some(chain) = result["outputs"]["action_chain"].as_object() else {
-            return Err(unresolved(format!(
-                "旧历史操作缺少 action_chain 元数据，按 D-UR-02 A 拒绝: {}",
-                dir.display()
-            )));
-        };
-        let operation = read_json(&dir.join("operation.json"))?;
-        let id = dir
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default();
-        let seq = operation["history_seq"]
-            .as_u64()
-            .ok_or_else(|| unresolved(format!("操作缺少 history_seq: {}", dir.display())))?;
-        let plan_command = plan["command"].as_str().unwrap_or("").to_string();
-        let node_type = chain
-            .get("node_type")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| match plan_command.as_str() {
-                "undo" => "UNDO".to_string(),
-                "remove" => "REMOVE".to_string(),
-                "install" => "INSTALL".to_string(),
-                other => other.to_string(),
-            });
-        let effect_kinds = chain
-            .get("effect_kinds")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect::<Vec<_>>();
-        let has_effect = chain
-            .get("has_effect")
-            .and_then(Value::as_bool)
-            .unwrap_or(!effect_kinds.is_empty());
-        let metadata_only = chain
-            .get("metadata_only")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        let lightweight_noop = chain
-            .get("lightweight_noop")
-            .and_then(Value::as_bool)
-            .unwrap_or(node_type == "NOOP");
-        let undo_of = chain
-            .get("undo_of")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .or_else(|| result["outputs"]["undo_of"].as_str().map(str::to_string));
-        let completed = transaction["completed"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect::<Vec<_>>();
-        let authorized_affected = chain
-            .get("authorized_affected_instances")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_string)
-            .collect::<Vec<_>>();
-        let state_before_path = dir.join("state.before.json");
-        let state_after_path = dir.join("state.after.json");
-        if !state_before_path.is_file() || !state_after_path.is_file() {
-            return Err(missing(format!(
-                "操作缺少 state 快照: {}",
-                dir.display()
-            )));
-        }
-        if let Some(expected) = result["outputs"]["sha256"].as_str() {
-            let actual = sha256_file_hex(&state_after_path)?;
-            if actual != expected {
-                return Err(corrupt(format!(
-                    "state.after.json 摘要与 result 不符: {}",
-                    dir.display()
-                )));
-            }
-        }
-        let state_before = State::from_document(read_json(&state_before_path)?)?;
-        let state_after = State::from_document(read_json(&state_after_path)?)?;
-        let is_undo = plan_command == "undo" || node_type == "UNDO";
-        let is_base = !lightweight_noop
-            && !is_undo
-            && matches!(plan_command.as_str(), "install" | "remove");
-        nodes.push(ChainNode {
-            id,
-            seq,
-            dir,
-            plan_command,
-            node_type,
-            has_effect,
-            effect_kinds,
-            metadata_only,
-            lightweight_noop,
-            is_base,
-            is_undo,
-            undo_of,
-            completed,
-            plan,
-            result,
-            state_before,
-            state_after,
-            authorized_affected,
-        });
-    }
-    if nodes.is_empty() {
-        return Err(unresolved("没有可撤销的成功安装操作".to_string()));
-    }
-    Ok(nodes)
+    Ok(ChainNode {
+        id: block.origin_operate_id.clone(),
+        seq: block.origin_cmd_seq,
+        dir,
+        plan_command: block.kind.clone(),
+        has_effect: true,
+        lightweight_noop: false,
+        is_undo: false,
+        completed,
+        plan,
+        state_after,
+        authorized_affected,
+        frozen_targets: (block.kind == "remove").then(|| block.target_instances.clone()),
+    })
 }
-
-pub(super) fn operation_sequence(dir: &Path) -> Option<u64> {
-    let path = dir.join("operation.json");
-    let raw = std::fs::read(path).ok()?;
-    let value = crate::json_io::parse_strict_json(&raw, "operation.json").ok()?;
-    value["history_seq"].as_u64()
 }
 
 pub(super) fn parse_archive_json(raw: &[u8], label: &str) -> Result<Value> {
@@ -186,50 +70,12 @@ pub(super) fn parse_archive_json(raw: &[u8], label: &str) -> Result<Value> {
 }
 
 pub(super) struct ChainSelection {
-    pub(super) active: Vec<usize>,
-    pub(super) target: Option<usize>,
-}
-
-pub(super) fn select_chain(nodes: &[ChainNode]) -> Result<ChainSelection> {
-    let mut active: Vec<usize> = Vec::new();
-    for (index, node) in nodes.iter().enumerate() {
-        if node.is_base {
-            active.push(index);
-        } else if node.is_undo {
-            let target_id = node
-                .undo_of
-                .as_deref()
-                .ok_or_else(|| unresolved(format!("UNDO 节点缺少 undo_of: {}", node.id)))?;
-            let position = active
-                .iter()
-                .position(|&idx| nodes[idx].id == target_id)
-                .ok_or_else(|| {
-                    unresolved(format!(
-                        "UNDO 目标不在当前 active 链中: {}（节点 {}）",
-                        target_id, node.id
-                    ))
-                })?;
-            if !nodes[active[position]].has_effect {
-                return Err(unresolved(format!(
-                    "UNDO 目标不是可撤销 effectful base: {}",
-                    target_id
-                )));
-            }
-            active.remove(position);
-        }
-    }
-    let target = active
-        .iter()
-        .rev()
-        .copied()
-        .find(|&idx| nodes[idx].has_effect);
-    Ok(ChainSelection { active, target })
 }
 
 pub(super) fn load_plan_from_value(value: &Value) -> Result<Plan> {
     let declared = value["plan_digest"].as_str().unwrap_or("").to_string();
-    let plan: Plan = serde_json::from_value(value.clone())
-        .map_err(|e| corrupt(format!("归档 Plan 非法: {}", e)))?;
+    let plan: Plan = crate::schema::from_value(value.clone(), "plan.json", crate::schema::plan())
+        .map_err(|e| corrupt(format!("归档 Plan 不符合 Schema: {}", e)))?;
     plan.validate()
         .map_err(|e| corrupt(format!("归档 Plan 校验失败: {}", e)))?;
     let mut recomputed = plan.clone();
@@ -255,6 +101,8 @@ pub(super) fn validate_environments_value(value: &Value, dir: &Path) -> Result<(
             dir.display()
         )));
     }
+    crate::env_schema::validate_envelope(value)
+        .map_err(|e| corrupt(format!("归档 environments envelope 非法: {e}")))?;
     Ok(())
 }
 
@@ -300,8 +148,8 @@ pub(super) fn load_install_material(db: &StateDb, node: &ChainNode) -> Result<In
         )));
     }
     let contract_value = parse_archive_json(&raw_contract, "归档 Contract")?;
-    let mut contract: Contract = serde_json::from_value(contract_value)
-        .map_err(|e| corrupt(format!("归档 Contract 非法: {}", e)))?;
+    let mut contract: Contract = crate::schema::from_value(contract_value, "归档 contract.json", crate::schema::contract())
+        .map_err(|e| corrupt(format!("归档 Contract 不符合 Schema: {}", e)))?;
     contract
         .validate()
         .map_err(|e| corrupt(format!("归档 Contract 校验失败: {}", e)))?;
@@ -368,6 +216,8 @@ pub(super) fn load_install_material(db: &StateDb, node: &ChainNode) -> Result<In
             node.dir.display()
         )));
     }
+    crate::schema::profile().validate(&profile_json)
+        .map_err(|e| corrupt(format!("归档 profile Schema 校验失败: {e}")))?;
     let lock_json = parse_archive_json(&lock_raw, "归档 lock")?;
     if lock_json["spec"].as_str() != Some("xpn/4")
         || lock_json["type"].as_str() != Some("lock")
@@ -377,6 +227,9 @@ pub(super) fn load_install_material(db: &StateDb, node: &ChainNode) -> Result<In
             node.dir.display()
         )));
     }
+    crate::schema::lock()
+        .validate(&lock_json)
+        .map_err(|e| corrupt(format!("归档 lock Schema 校验失败: {e}")))?;
     let environments_sha = manifest["environments_sha256"].as_str();
     let env_json = if let Some(relative) = manifest["materials"]["environments"].as_str() {
         let env_path = node.dir.join(relative);
@@ -458,7 +311,7 @@ pub(super) fn load_install_material(db: &StateDb, node: &ChainNode) -> Result<In
             package.instance_id.clone(),
             PackageMaterial {
                 path,
-                sha256: package.sha256.clone(),
+                
             },
         );
     }
@@ -475,9 +328,11 @@ pub(super) fn load_install_material(db: &StateDb, node: &ChainNode) -> Result<In
     for (id, info) in &node.state_after.packages {
         state_after_packages.insert(id.clone(), info.clone());
     }
+    crate::schema::archive_manifest()
+        .validate(&manifest)
+        .map_err(|e| corrupt(format!("archive-manifest.json Schema 校验失败: {e}")))?;
     Ok(InstallMaterial {
         contract,
-        contract_sha256,
         profile_json,
         lock_json,
         env_json,
@@ -509,6 +364,5 @@ pub(super) fn load_remove_material(node: &ChainNode) -> Result<RemoveMaterial> {
     for action in &plan.actions {
         targets.insert(action.instance_id.clone());
     }
-    Ok(RemoveMaterial { plan, targets })
+    Ok(RemoveMaterial { targets })
 }
-

@@ -1,0 +1,76 @@
+{
+  "$id": "https://xpn.local/schema/signature.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "algorithm": {
+      "enum": [
+        "minisign",
+        "pgp"
+      ]
+    },
+    "signature": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "subject": {
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "deployment_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "expires_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "key_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "media_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "spec": {
+          "const": "xpn/4"
+        },
+        "type": {
+          "const": "signature-subject"
+        }
+      },
+      "required": [
+        "spec",
+        "type",
+        "media_sha256",
+        "deployment_id",
+        "key_id",
+        "created_at",
+        "revoked"
+      ],
+      "type": "object"
+    },
+    "type": {
+      "const": "signature"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "subject",
+    "algorithm",
+    "signature"
+  ],
+  "title": "media signature envelope",
+  "type": "object"
+}

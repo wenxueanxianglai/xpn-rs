@@ -91,10 +91,6 @@ pub fn write_json_atomic_with_sync(
             }
         })?;
     writer.buffer.push(b'\n');
-    let text = std::str::from_utf8(&writer.buffer)
-        .map_err(|e| XpkgError::io_categorized("E_ACTION_FAILED", "action", &e, format!("生成的 JSON 无法解析: {}", e)))?;
-    serde_json::from_str::<Value>(text)
-        .map_err(|e| XpkgError::io_categorized("E_ACTION_FAILED", "action", &e, format!("生成的 JSON 无法解析: {}", e)))?;
     let (root, real_path) = crate::pathguard::resolve_trusted_io_path(&path)?;
     crate::atomic_fs::write_bytes_atomic(
         &root,
@@ -266,6 +262,10 @@ pub fn operation_result(
     })
 }
 
+fn validate_action_operation(value: Value) -> std::result::Result<Value, String> {
+    crate::schema::validate_value(value, "operation.json", crate::schema::action_operation())
+}
+
 pub struct Action {
     pub id: String,
     record: PathBuf,
@@ -296,13 +296,12 @@ impl Action {
             let dir = workspace.join("operations").join(&id);
             std::fs::create_dir_all(&dir).map_err(|e| XpkgError::from_io_error("E_ACTION_FAILED", "action", &e))?;
             let record = dir.join("operation.json");
-            write_json_atomic(
-                &record,
-                &json!({
-                    "spec": SPEC_VERSION, "type": format!("{}-operation", kind), "operate_id": id,
-                    "status": "running", "stage": "captured", "input": input, "error": Value::Null,
-                }),
-            )?;
+            let record_value = validate_action_operation(json!({
+                "spec": SPEC_VERSION, "type": format!("{}-operation", kind), "operate_id": id,
+                "status": "running", "stage": "captured", "input": input, "error": Value::Null,
+            }))
+            .map_err(|e| XpkgError::new_categorized("E_ACTION_FAILED", "action", e))?;
+            write_json_atomic(&record, &record_value)?;
             Ok(record)
         };
         let record = result()?;
@@ -319,18 +318,20 @@ impl Action {
             "status": "succeeded", "stage": "finished", "input": self.input()?,
             "output": output.clone(), "error": Value::Null,
         });
+        let operation = validate_action_operation(operation)
+            .map_err(|e| XpkgError::new_categorized("E_ACTION_FAILED", "action", e))?;
         write_json_atomic(&self.record, &operation)?;
-        write_json_atomic(
-            &self.result_path(),
-            &operation_result(
-                &operation,
-                "success",
-                "finished",
-                output.clone(),
-                Value::Null,
-                "not_needed",
-            ),
-        )?;
+        let result = operation_result(
+            &operation,
+            "success",
+            "finished",
+            output.clone(),
+            Value::Null,
+            "not_needed",
+        );
+        let result = crate::schema::validate_value(result, "result.json", crate::schema::operation_result())
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_ACTION_FAILED", "action", e))?;
+        write_json_atomic(&self.result_path(), &result)?;
         Ok(
             json!({"operate_id": self.id, "operation": self.record, "record": operation, "status": "succeeded", "output": output}),
         )
@@ -343,7 +344,10 @@ impl Action {
     }
     pub fn succeed_and_publish(&mut self, output: Value, pointer_path: &Path) -> Result<()> {
         self.success_pointer(output)
-            .and_then(|pointer| write_json_atomic(pointer_path, &pointer))
+            .and_then(|pointer| {
+                validate_pointer_value(&pointer)?;
+                write_json_atomic(pointer_path, &pointer)
+            })
     }
     pub fn complete(mut self) {
         self.finished = true;
@@ -359,18 +363,20 @@ impl Action {
             "input": self.input().unwrap_or(Value::Null),
             "error": structured_error_from(error),
         });
-        let _ = write_json_atomic(&self.record, &operation);
-        let _ = write_json_atomic(
-            &self.result_path(),
-            &operation_result(
-                &operation,
-                "failed",
-                "execute",
-                outputs,
-                operation["error"].clone(),
-                "not_needed",
-            ),
+        if let Ok(op) = validate_action_operation(operation.clone()) {
+            let _ = write_json_atomic(&self.record, &op);
+        }
+        let result = operation_result(
+            &operation,
+            "failed",
+            "execute",
+            outputs,
+            operation["error"].clone(),
+            "not_needed",
         );
+        if let Ok(result) = crate::schema::validate_value(result, "result.json", crate::schema::operation_result()) {
+            let _ = write_json_atomic(&self.result_path(), &result);
+        }
         self.finished = true;
     }
     fn input(&self) -> Result<Value> {
@@ -389,20 +395,23 @@ impl Drop for Action {
             let operation = json!({
                 "spec": SPEC_VERSION, "type": self.record_type().unwrap_or_else(|_| "operation".into()),
                 "operate_id": self.id, "status": "failed", "stage": "execute",
+                "input": self.input().unwrap_or(Value::Null),
                 "error": structured_error("operation_incomplete", "transaction_failed", "动作未完成或进程中断"),
             });
-            let _ = write_json_atomic(&self.record, &operation);
-            let _ = write_json_atomic(
-                &self.result_path(),
-                &operation_result(
-                    &operation,
-                    "failed",
-                    "execute",
-                    json!({}),
-                    operation["error"].clone(),
-                    "not_needed",
-                ),
+            if let Ok(op) = validate_action_operation(operation.clone()) {
+                let _ = write_json_atomic(&self.record, &op);
+            }
+            let result = operation_result(
+                &operation,
+                "failed",
+                "execute",
+                json!({}),
+                operation["error"].clone(),
+                "not_needed",
             );
+            if let Ok(result) = crate::schema::validate_value(result, "result.json", crate::schema::operation_result()) {
+                let _ = write_json_atomic(&self.result_path(), &result);
+            }
         }
     }
 }
@@ -429,6 +438,9 @@ pub fn validate_pointer_value(pointer: &Value) -> Result<()> {
     if id.is_empty() || id.contains(['/', '\\', '\0']) {
         return crate::xpkg::err_categorized("E_ACTION_FAILED", "action", "成功指针 operate_id 包含非法路径字符".to_string());
     }
+    crate::schema::pointer()
+        .validate(pointer)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_ACTION_FAILED", "action", format!("成功指针 Schema 校验失败: {e}")))?;
     Ok(())
 }
 
@@ -459,6 +471,7 @@ fn remove_path_synced(path: &Path) {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PublicationEntry {
     target: PathBuf,
     backup: PathBuf,
@@ -468,6 +481,7 @@ struct PublicationEntry {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct PublicationJournal {
     spec: String,
     #[serde(rename = "type")]
@@ -485,7 +499,9 @@ fn publication_dir(workspace: &Path) -> PathBuf {
 }
 
 fn save_journal(path: &Path, journal: &PublicationJournal) -> Result<()> {
-    write_json_atomic(path, &serde_json::to_value(journal).unwrap())
+    let value = crate::schema::to_value(journal, "publication-journal", crate::internal_schema::publication_journal())
+        .map_err(|e| XpkgError::new_categorized("E_ACTION_FAILED", "action", format!("发布日志 Schema 校验失败: {e}")))?;
+    write_json_atomic(path, &value)
 }
 
 fn remove_path_result(path: &Path) -> Result<()> {
@@ -556,8 +572,9 @@ fn cleanup_backups(entries: &[PublicationEntry]) {
 }
 
 fn read_journal(path: &Path) -> Result<PublicationJournal> {
-    let journal: PublicationJournal = serde_json::from_value(read_json(path)?)
-        .map_err(|e| XpkgError::io_categorized("E_ACTION_FAILED", "action", &e, format!("发布日志损坏 {}: {}", path.display(), e)))?;
+    let value = read_json(path)?;
+    let journal: PublicationJournal = crate::schema::from_value(value, "publication-journal", crate::internal_schema::publication_journal())
+        .map_err(|e| XpkgError::new_categorized("E_ACTION_FAILED", "action", format!("发布日志损坏 {}: {}", path.display(), e)))?;
     if !crate::xpkg::spec_supported(&journal.spec) || journal.kind != "publication" {
         return crate::xpkg::err_categorized("E_ACTION_FAILED", "action", format!("发布日志 spec/type 不符: {}", path.display()));
     }

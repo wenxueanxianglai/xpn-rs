@@ -1,0 +1,102 @@
+{
+  "$id": "https://xpn.local/schema/action-operation.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "error": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "category": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "code": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "field": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "message": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "retryable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "code",
+            "category",
+            "message"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "input": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "operate_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "output": {
+      "type": "object"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "stage": {
+      "enum": [
+        "captured",
+        "execute",
+        "finished"
+      ]
+    },
+    "status": {
+      "enum": [
+        "running",
+        "succeeded",
+        "failed"
+      ]
+    },
+    "type": {
+      "enum": [
+        "build-operation",
+        "pack-operation",
+        "index-operation",
+        "resolve-operation",
+        "bundle-operation"
+      ]
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "operate_id",
+    "status",
+    "stage",
+    "input",
+    "error"
+  ],
+  "title": "workspace action operation journal",
+  "type": "object"
+}

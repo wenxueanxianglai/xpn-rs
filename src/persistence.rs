@@ -24,6 +24,8 @@ pub fn save_ownership_index(db: &StateDb, index: &Value) -> Result<()> {
 }
 
 pub fn save_environments_catalog(db: &StateDb, catalog: &Value) -> Result<()> {
+    crate::env_schema::validate_envelope(catalog)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_STATE_FAILED", "state", format!("environments envelope 非法: {}", e)))?;
     crate::action::write_json_atomic(&db.dir.join("environments.json"), catalog)
 }
 

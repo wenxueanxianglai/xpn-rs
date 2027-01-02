@@ -1,0 +1,89 @@
+{
+  "spec": "xpn/4",
+  "type": "installed-state",
+  "root": "/opt/app",
+  "generation": -1,
+  "source_l2_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "packages": {
+    "package:demo-app#release-shared": {
+      "name": "demo-app",
+      "version": "1.2.3",
+      "codename": "dev",
+      "build_id": "release-shared",
+      "package_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "provider": "package",
+      "scope": "",
+      "source_id": "local",
+      "as": "tar",
+      "deb_name": "demo-app",
+      "dependencies": {
+        "package:libbase#release-shared": {
+          "name": "libbase",
+          "range": "^1.0.0"
+        }
+      },
+      "prerequisites": {
+        "libc6": ">=2.35"
+      },
+      "origin_cmd_seq": 1
+    },
+    "package:libbase#release-shared": {
+      "name": "libbase",
+      "version": "1.0.0",
+      "codename": "dev",
+      "build_id": "release-shared",
+      "package_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "provider": "package",
+      "scope": "",
+      "source_id": "local",
+      "as": "tar",
+      "dependencies": {},
+      "prerequisites": {},
+      "origin_cmd_seq": 1
+    }
+  },
+  "package_files": {
+    "package:demo-app#release-shared": [
+      "/opt/demo/bin/demo",
+      "/opt/demo/etc/demo.conf"
+    ],
+    "package:libbase#release-shared": [
+      "/opt/demo/lib/libbase.so"
+    ]
+  },
+  "installed_files": {
+    "/opt/demo/bin/demo": {
+      "package_id": "package:demo-app#release-shared",
+      "kind": "file",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 1024,
+      "mode": 493,
+      "uid": 0,
+      "gid": 0,
+      "target": null,
+      "conffile": false
+    },
+    "/opt/demo/etc/demo.conf": {
+      "package_id": "package:demo-app#release-shared",
+      "kind": "file",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "size": 64,
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "target": null,
+      "conffile": true
+    },
+    "/opt/demo/lib/libbase.so": {
+      "package_id": "package:libbase#release-shared",
+      "kind": "link",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "size": 14,
+      "mode": 511,
+      "uid": 0,
+      "gid": 0,
+      "target": "libbase.so.1",
+      "conffile": false
+    }
+  }
+}

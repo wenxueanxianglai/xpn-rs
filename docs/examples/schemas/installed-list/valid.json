@@ -1,0 +1,49 @@
+{
+  "spec": "xpn/4",
+  "type": "installed-list",
+  "command": "list",
+  "install_root": "/opt/app",
+  "revision": 7,
+  "baseline": {
+    "package:demo-app#release-shared": "1.2.3"
+  },
+  "packages": [
+    {
+      "description": "Demo application",
+      "license": "Apache-2.0",
+      "maintainer": "XPN Developers",
+      "source_provenance": {
+        "type": "git",
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "branch": "main",
+        "dirty": false
+      },
+      "name": "demo-app",
+      "codename": "dev",
+      "provider": "package",
+      "source_id": "local",
+      "version": "1.2.3",
+      "build_id": "release-shared",
+      "build_config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "as": "tar",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "package_file": "sources/local/dist/demo-app-1.2.3.zxp",
+      "dependencies": {
+        "package:libbase#release-shared": {
+          "name": "libbase",
+          "range": "^1.0.0"
+        }
+      },
+      "prerequisites": {
+        "libc6": ">=2.35"
+      },
+      "installed_at": "2026-12-11T00:00:00Z",
+      "status": "installed",
+      "install_fingerprint": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "operation_id": "000001-100-1",
+      "ledger_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "environment_bindings": [],
+  "pending_operations": []
+}

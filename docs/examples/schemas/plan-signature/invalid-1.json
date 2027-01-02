@@ -1,0 +1,6 @@
+{
+  "spec": "xpn/4",
+  "type": "plan-signature",
+  "algorithm": "pgp",
+  "signature": "-----BEGIN PGP SIGNATURE-----"
+}

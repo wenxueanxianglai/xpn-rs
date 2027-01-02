@@ -1,0 +1,19 @@
+{
+  "spec": "xpn/4",
+  "type": "trust",
+  "signature": {
+    "mode": "required",
+    "key_ids": [
+      "release-2026"
+    ],
+    "max_age_days": 365,
+    "algorithms": [
+      "minisign",
+      "pgp"
+    ]
+  },
+  "plan_signature": {
+    "mode": "optional"
+  },
+  "revoked_key_ids": []
+}

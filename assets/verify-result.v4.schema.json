@@ -1,0 +1,181 @@
+{
+ "$id": "https://xpn.local/schema/verify-result.v4.schema.json",
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "additionalProperties": false,
+ "allOf": [
+  {
+   "if": {
+    "properties": {
+     "status": {
+      "const": "verified"
+     },
+     "subject_type": {
+      "const": "media"
+     }
+    },
+    "required": [
+     "subject_type",
+     "status"
+    ]
+   },
+   "then": {
+    "properties": {
+     "scope": {
+      "const": "full"
+     }
+    },
+    "required": [
+     "deployment_id",
+     "media_sha256",
+     "contract"
+    ]
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "status": {
+      "const": "verified"
+     },
+     "subject_type": {
+      "const": "plan"
+     }
+    },
+    "required": [
+     "subject_type",
+     "status"
+    ]
+   },
+   "then": {
+    "properties": {
+     "scope": {
+      "const": "structure"
+     }
+    },
+    "required": [
+     "plan_digest"
+    ]
+   }
+  },
+  {
+   "if": {
+    "properties": {
+     "status": {
+      "const": "failed"
+     }
+    },
+    "required": [
+     "status"
+    ]
+   },
+   "then": {
+    "required": [
+     "error"
+    ]
+   }
+  }
+ ],
+ "description": "V-DEC-02: positive target verification result; read-only; no sequence/signature fields.",
+ "properties": {
+  "checks": {
+   "additionalProperties": false,
+   "properties": {
+    "content": {
+     "type": "boolean"
+    },
+    "contract": {
+     "type": "boolean"
+    },
+    "manifest": {
+     "type": "boolean"
+    },
+    "packages": {
+     "type": "boolean"
+    },
+    "path": {
+     "type": "boolean"
+    },
+    "structure": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "structure",
+    "content",
+    "contract",
+    "packages",
+    "manifest",
+    "path"
+   ],
+   "type": "object"
+  },
+  "contract": {
+   "additionalProperties": false,
+   "properties": {
+    "digest": {
+     "pattern": "^sha256:[0-9a-f]{64}$",
+     "type": "string"
+    },
+    "sha256": {
+     "pattern": "^[0-9a-f]{64}$",
+     "type": "string"
+    }
+   },
+   "required": [
+    "sha256",
+    "digest"
+   ],
+   "type": "object"
+  },
+  "deployment_id": {
+   "minLength": 1,
+   "type": "string"
+  },
+  "error": {
+   "additionalProperties": true,
+   "type": "object"
+  },
+  "media_sha256": {
+   "pattern": "^[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "plan_digest": {
+   "pattern": "^sha256:[0-9a-f]{64}$",
+   "type": "string"
+  },
+  "scope": {
+   "enum": [
+    "full",
+    "structure"
+   ]
+  },
+  "spec": {
+   "const": "xpn/4"
+  },
+  "status": {
+   "enum": [
+    "verified",
+    "failed"
+   ]
+  },
+  "subject_type": {
+   "enum": [
+    "media",
+    "plan"
+   ]
+  },
+  "type": {
+   "const": "verify-result"
+  }
+ },
+ "required": [
+  "spec",
+  "type",
+  "subject_type",
+  "scope",
+  "status",
+  "checks"
+ ],
+ "title": "verify result (XPN 4.0.0 target contract)",
+ "type": "object"
+}

@@ -107,6 +107,7 @@ for item in json.load(open("plan.json"))["actions"]:
 
 - 映射键必须等于定义 `name`；允许空 `environments`，但文件不能省略；
 - 单环境 JSON 片段可通过 `xpn index --in_env_dir <目录>` 转换为目录；仓库根文件是后续事实来源，不要同时手工维护内容不同的两份定义；
+- 片段导入与 `environments.json` 索引前会做完整结构校验：只允许上表字段及 `spec`/`type`/`source_id`/`provider`/`build_root`/`target_root`（未知字段和拼错的字段名一律拒绝）；`name` 非空且与映射键一致；`root` 省略时默认 `"/"`，显式提供时必须是以 `/` 开头的绝对路径，`build_root`/`target_root` 若提供同样须为绝对路径；`version_kind` 必须为 `named` 或 `semver`（`semver` 必须提供非空 `probe.version_command`）；`probe` 必须显式提供非空对象且字段和值类型合法（`files`/`libraries`/`commands` 为非空字符串数组、`header_symbols` 含 `file` 与 `symbols`），缺失或空 `probe` 会直接拒绝而不再补默认值；`provider` 若提供须为 `system`，`type` 须为 `environment`，`spec` 须为受支持版本，`source_id` 须为非空字符串，`install_hint` 须为字符串，目录字段须为字符串数组。任一片段不合法时报 `E_INDEX_INVALID` 并在错误中给出文件名，且不写出 `environments.json` 或 `xp_index.json`。此外，`preflight`/`plan`/`deploy` 与 `resolve` 读取介质内 `environments.json` 时也会逐条执行定义校验。`environments.v4.schema.json` 的字段白名单也已同步纳入 `install_hint` 和上述 6 个目录字段，运行时校验与 JSON Schema 保持一致。
 - `index` 记录 `environments_sha256`，`bundle` 封装合并目录；多仓库合并后键为 `source_id:name`，定义增加 `source_id`；短环境名先按声明 xpkg 的来源仓库解析，跨仓库必须写 `source_id:name`，不存在或有歧义时拒绝。
 
 常用字段：

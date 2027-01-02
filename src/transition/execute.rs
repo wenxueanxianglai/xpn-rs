@@ -8,24 +8,6 @@ use super::desired::*;
 use super::plan::*;
 use super::validate::*;
 
-fn execute_transition(
-    db: &StateDb,
-    transition: Transition,
-    command: Option<&Value>,
-    old_nodes: &[ChainNode],
-    selection: &ChainSelection,
-) -> Result<(Vec<String>, Value)> {
-    let (affected, _, outputs) = execute_transition_core(
-        db,
-        transition,
-        command,
-        old_nodes,
-        selection,
-        None,
-    )?;
-    Ok((affected, outputs))
-}
-
 fn execute_transition_core(
     db: &StateDb,
     transition: Transition,
@@ -54,9 +36,21 @@ fn execute_transition_core(
     crate::xpkg::ensure_execution_time()?;
     let root = db.install_root().to_path_buf();
     let guard = crate::pathguard::PathGuard::new(&root)?;
+    let current_l2 = crate::command_stream::fold_l1_from_disk(db)?;
+    let l2_after: Vec<crate::command_stream::L2Block> = if remove_mode.is_some() {
+        current_l2.clone()
+    } else {
+        if current_l2.is_empty() {
+            return Err(unresolved("没有可撤销的成功安装操作".to_string()));
+        }
+        current_l2[..current_l2.len() - 1].to_vec()
+    };
     let tx_kind = if remove_mode.is_some() { "remove" } else { "undo" };
     let mut tx = crate::transaction::Transaction::begin_with_kind(db, &current_state, tx_kind)?;
     let tx_id = tx.id().to_string();
+    let cmd_seq = crate::command_stream::load_l1_record(tx.dir())?
+        .ok_or_else(|| unresolved("事务缺少 L1 记录".to_string()))?
+        .cmd_seq;
     // remove 恢复选项在任何覆盖/删除/钩子/计划归档之前持久化，
     // 事务崩溃恢复严格读取并 fail-closed。
     if let Some(mode) = remove_mode.as_ref() {
@@ -109,19 +103,17 @@ fn execute_transition_core(
         }
     } else {
         let mut sources = Vec::new();
-        for index in &selection.active {
-            let Some(node) = old_nodes.get(*index) else {
-                continue;
-            };
-            if node.plan_command != "install" {
+        for block in &l2_after {
+            if block.kind != "install" {
                 continue;
             }
-            let path = node.dir.join("input").join("contract.json");
+            let dir = db.dir.join("operations").join(&block.origin_operate_id);
+            let path = dir.join("input").join("contract.json");
             if !path.is_file() {
                 let error = missing(format!(
                     "UNDO 归档缺少 active install 节点 {} 的 Contract 原始字节: {}",
-                    node.id,
-                    node.dir.display()
+                    block.origin_operate_id,
+                    dir.display()
                 ));
                 return match tx.recover(db) {
                     Ok(()) => Err(error),
@@ -131,7 +123,7 @@ fn execute_transition_core(
                     ))),
                 };
             }
-            sources.push((node.id.clone(), path));
+            sources.push((block.origin_operate_id.clone(), path));
         }
         sources
     };
@@ -156,37 +148,22 @@ fn execute_transition_core(
     }
 
     let is_undo = remove_mode.is_none();
-    let retained_state = if is_undo {
-        new_active_chain
-            .last()
-            .and_then(|id| old_nodes.iter().find(|node| &node.id == id))
-            .map(|node| node.state_after.clone())
-    } else {
-        None
-    };
-    let retained_operation_id = new_active_chain.last().cloned();
-    let operation_id_for = |id: &str| {
+    let operation_id_for = |id: &str| -> Option<String> {
         if !is_undo {
             return Some(tx_id.clone());
         }
-        retained_state
-            .as_ref()
-            .and_then(|state| state.packages.get(id))
-            .and_then(|info| info.operation_id.clone())
-            .or_else(|| retained_operation_id.clone())
+        desired
+            .instances
+            .get(id)
+            .and_then(|def| def.node_dir.file_name())
+            .map(|name| name.to_string_lossy().to_string())
+            .filter(|name| !name.is_empty() && name != ".xpn")
             .or_else(|| {
                 desired
                     .state
                     .packages
                     .get(id)
                     .and_then(|info| info.operation_id.clone())
-            })
-            .or_else(|| {
-                current_state
-                    .packages
-                    .get(id)
-                    .and_then(|info| info.operation_id.clone())
-                    .filter(|operation| operation != &target_id)
             })
     };
     // 旧实例备份/恢复记录准备（统一事务回滚）。
@@ -218,10 +195,7 @@ fn execute_transition_core(
         })
         .collect::<Result<_>>()?;
     let affected: BTreeSet<String> = affected_instances.iter().cloned().collect();
-    let prepared_new_files = if remove_mode.is_none() {
-        tx.set_forward_undo();
-        BTreeMap::new()
-    } else {
+    let prepared_new_files = {
         let setup = (|| -> Result<BTreeMap<String, Value>> {
             // 记录将被覆盖/删除对象的原状，保证失败时事务可恢复（含 kept 残留文件）。
             for object in &wires {
@@ -322,7 +296,7 @@ fn execute_transition_core(
 
     crate::info!("{} 事务准备耗时 {:.3}s", operation, phase_started.elapsed().as_secs_f64());
     phase_started = std::time::Instant::now();
-    let execution = (|| -> Result<()> {
+    let execution = (|| -> Result<State> {
         let mut archives = ArchiveCache::default();
         if let Some(mode) = remove_mode.as_ref() {
             for spec in &mode.hook_specs {
@@ -446,6 +420,7 @@ fn execute_transition_core(
             removal_files.len(),
             removal_dirs.len()
         );
+        let mut verified_absent: Vec<String> = Vec::new();
         let mut batch_dirs: Vec<&String> = Vec::new();
         if remove_mode.is_none() {
             let removal_set: BTreeSet<String> = removals.iter().cloned().collect();
@@ -474,6 +449,7 @@ fn execute_transition_core(
                     continue;
                 }
                 batch_dirs.push(dir);
+                verified_absent.push(dir.to_string());
             }
             for dir in &batch_dirs {
                 let checked = guard.check_directory(dir)?;
@@ -498,6 +474,7 @@ fn execute_transition_core(
             if path_lstat(&checked).is_some() {
                 let parent = checked.parent().unwrap_or(&root).to_path_buf();
                 files_by_parent.entry(parent).or_default().push(checked);
+                verified_absent.push(path.clone());
             }
         }
         for (_, paths) in files_by_parent {
@@ -534,6 +511,7 @@ fn execute_transition_core(
                     }
                 }
                 crate::atomic_fs::remove_dir_if_empty_synced_in(&root, &checked)?;
+                verified_absent.push(path.to_string());
             }
         }
         let mut prune_parents = BTreeSet::new();
@@ -559,6 +537,7 @@ fn execute_transition_core(
             crate::atomic_fs::remove_dir_if_empty_synced_in(&root, &checked)?;
         }
         removal_sync.sync_all()?;
+        crate::installed::verify_no_forbidden_paths(&root, &verified_absent)?;
         crate::info!("{} 文件删除耗时 {:.3}s", operation, phase_started.elapsed().as_secs_f64());
         phase_started = std::time::Instant::now();
 
@@ -883,12 +862,13 @@ fn execute_transition_core(
         // 6) 构建最终 State（PkgInfo/ledger_sha/operation_id/metadata）。
         let mut final_state = desired.state.clone();
         for (id, info) in final_state.packages.iter_mut() {
-            if let Some(retained) = retained_state
-                .as_ref()
-                .and_then(|state| state.packages.get(id))
-            {
-                info.operation_id = retained.operation_id.clone();
-                info.ledger_sha256 = retained.ledger_sha256.clone();
+            if is_undo {
+                if let Some(operation_id) = operation_id_for(id) {
+                    info.operation_id = Some(operation_id);
+                }
+                info.ledger_sha256 = desired_ledgers
+                    .get(id)
+                    .and_then(|ledger| ledger["ledger_sha256"].as_str().map(str::to_string));
             } else if affected.contains(id) {
                 if let Some(operation_id) = operation_id_for(id) {
                     info.operation_id = Some(operation_id);
@@ -902,21 +882,27 @@ fn execute_transition_core(
             }
         }
         crate::install::recompute_broken(&mut final_state);
+        crate::installed::refresh_observations(
+            &mut final_state,
+            &current_state,
+            &desired.catalog,
+        )?;
         db.stamp_commit_state(&mut final_state)?;
-        crate::persistence::save_state(db, &final_state)?;
         crate::info!("{} 状态写回耗时 {:.3}s", operation, phase_started.elapsed().as_secs_f64());
-        Ok(())
+        Ok(final_state)
     })();
-    if let Err(error) = execution {
-        return match tx.recover(db) {
-            Ok(()) => Err(error),
-            Err(recovery) => Err(XpkgError::new_categorized("E_TRANSITION_FAILED", "transition", format!(
-                "{}; 恢复失败: {}",
-                error, recovery
-            ))),
-        };
-    }
-    let final_state = db.load()?;
+    let final_state = match execution {
+        Ok(state) => state,
+        Err(error) => {
+            return match tx.recover(db) {
+                Ok(()) => Err(error),
+                Err(recovery) => Err(XpkgError::new_categorized("E_TRANSITION_FAILED", "transition", format!(
+                    "{}; 恢复失败: {}",
+                    error, recovery
+                ))),
+            };
+        }
+    };
     let mut effect_kinds: Vec<String> = Vec::new();
     let package_changed = current_state.packages.len() != desired.state.packages.len()
         || current_state.packages.keys().any(|id| {
@@ -937,7 +923,20 @@ fn execute_transition_core(
     if !wires.is_empty() || !removals.is_empty() {
         effect_kinds.push("files".to_string());
     }
-    if current_state.environment_bindings != desired.state.environment_bindings {
+    let logical_bindings = |map: &BTreeMap<String, Value>| -> BTreeMap<String, Value> {
+        map.iter()
+            .map(|(id, binding)| {
+                let mut copy = binding.clone();
+                if let Some(object) = copy.as_object_mut() {
+                    object.remove("detected_version");
+                }
+                (id.clone(), copy)
+            })
+            .collect()
+    };
+    let current_logical_bindings = logical_bindings(&current_state.environment_bindings);
+    let desired_logical_bindings = logical_bindings(&desired.state.environment_bindings);
+    if current_logical_bindings != desired_logical_bindings {
         effect_kinds.push("bindings".to_string());
     }
     let binding_instance_ids: Vec<String> = current_state
@@ -945,8 +944,7 @@ fn execute_transition_core(
         .keys()
         .chain(desired.state.environment_bindings.keys())
         .filter(|id| {
-            current_state.environment_bindings.get(*id)
-                != desired.state.environment_bindings.get(*id)
+            current_logical_bindings.get(*id) != desired_logical_bindings.get(*id)
         })
         .cloned()
         .collect::<BTreeSet<_>>()
@@ -1064,65 +1062,67 @@ fn execute_transition_core(
     };
     tx.set_extra_outputs(outputs.clone());
     let _ = (&index, old_nodes, selection);
+    let (candidate_l2, l2_block, l2_effect): (
+        Vec<crate::command_stream::L2Block>,
+        Option<crate::command_stream::L2Block>,
+        crate::command_stream::EffectKind,
+    ) = if let Some(mode) = remove_mode.as_ref() {
+        let mut actions = Vec::new();
+        for id in &mode.targets {
+            let info = current_state.packages.get(id);
+            actions.push(crate::command_stream::L2Action {
+                instance_id: id.clone(),
+                action: "remove".to_string(),
+                version: info
+                    .map(|info| info.version.clone())
+                    .filter(|version| !version.is_empty())
+                    .unwrap_or_else(|| "0.0.0".to_string()),
+                strategy: info
+                    .map(|info| info.strategy.clone())
+                    .filter(|strategy| matches!(strategy.as_str(), "tar" | "deb"))
+                    .unwrap_or_else(|| "tar".to_string()),
+            });
+        }
+        let input_sha256 = plan_value["plan_digest"]
+            .as_str()
+            .filter(|digest| digest.len() == 64)
+            .map(str::to_string)
+            .unwrap_or_else(|| {
+                crate::xpkg::sha256_bytes(&crate::command_stream::canonical_json_bytes(&plan_value))
+            });
+        let block = crate::command_stream::L2Block {
+            block_id: format!("blk-{cmd_seq}"),
+            origin_cmd_seq: cmd_seq,
+            origin_operate_id: tx_id.clone(),
+            kind: "remove".to_string(),
+            actions,
+            target_instances: mode.targets.iter().cloned().collect(),
+            metadata: json!({"command": "remove"}),
+            input_sha256,
+        };
+        let mut after = current_l2.clone();
+        after.push(block.clone());
+        (
+            after,
+            Some(block),
+            crate::command_stream::EffectKind::Push,
+        )
+    } else {
+        (
+            l2_after,
+            None,
+            crate::command_stream::EffectKind::Pop,
+        )
+    };
+    let l2_empty_after_pop = l2_effect == crate::command_stream::EffectKind::Pop
+        && candidate_l2.is_empty();
+    tx.set_l2_commit(l2_effect, l2_block, candidate_l2.clone())?;
     tx.commit(&final_state, db)?;
-    if remove_mode.is_none() {
-        finalize_forward_undo(db, old_nodes, selection, &tx_id)?;
+    if l2_empty_after_pop && !crate::transaction::skip_retire_for_test() {
+        // §10 空栈归零：L1 committed 已落盘后原子 rename 墓碑并清理（前滚，不回滚）。
+        crate::transaction::retire_state_store(db)?;
     }
     Ok((affected_instances, remove_outcome, outputs))
-}
-
-fn finalize_forward_undo(
-    db: &StateDb,
-    nodes: &[ChainNode],
-    selection: &ChainSelection,
-    undo_operation_id: &str,
-) -> Result<()> {
-    let operations = db.dir.join("operations");
-    for entry in std::fs::read_dir(&operations)
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        let dir = entry.path();
-        let operation = read_json(&dir.join("operation.json")).ok();
-        let plan = read_json(&dir.join("plan.json")).ok();
-        let is_undo = operation
-            .as_ref()
-            .is_some_and(|value| value["kind"].as_str() == Some("undo"))
-            || plan
-                .as_ref()
-                .is_some_and(|value| value["command"].as_str() == Some("undo"))
-            || dir.file_name().and_then(|name| name.to_str()) == Some(undo_operation_id);
-        if is_undo {
-            std::fs::remove_dir_all(&dir).map_err(|error| {
-                XpkgError::from_io_error("E_TRANSITION_FAILED", "transition", &error)
-            })?;
-        }
-    }
-    if let Some(target) = selection.target.and_then(|index| nodes.get(index)) {
-        std::fs::remove_dir_all(&target.dir).map_err(|error| {
-            XpkgError::from_io_error("E_TRANSITION_FAILED", "transition", &error)
-        })?;
-    }
-    let pointer = db.dir.join("successful-install.json");
-    if pointer.is_file() {
-        std::fs::remove_file(&pointer).map_err(|error| {
-            XpkgError::from_io_error("E_TRANSITION_FAILED", "transition", &error)
-        })?;
-    }
-    if selection.active.len() == 1 {
-        if !db.load()?.packages.is_empty() {
-            return Err(XpkgError::new_categorized(
-                "E_TRANSITION_FAILED",
-                "transition",
-                "单节点 Undo 后仍有安装实例，拒绝清空 .xpn".to_string(),
-            ));
-        }
-        std::fs::remove_dir_all(&db.dir).map_err(|error| {
-            XpkgError::from_io_error("E_TRANSITION_FAILED", "transition", &error)
-        })?;
-    }
-    Ok(())
 }
 
 fn remove_hook_specs(
@@ -1183,42 +1183,42 @@ pub(crate) fn execute_remove_transition(
         command,
         signature,
     } = input;
-    let mut nodes = build_chain(db)?;
-    let selection = select_chain(&nodes)?;
-    let current_desired = recompute_desired(db, &nodes, &selection.active)?;
+    let current_l2 = crate::command_stream::fold_l1_from_disk(db)?;
+    let current_desired = fold_l2_desired(db, &current_l2, false)?;
     let index = validate_actual_against_chain(db, &state, &current_desired)?;
-    let plan_value = serde_json::to_value(&plan)
-        .map_err(|e| XpkgError::io_categorized("E_TRANSITION_FAILED", "transition", &e, format!("Remove Plan 序列化失败: {}", e)))?;
-    let synthetic_index = nodes.len();
-    nodes.push(ChainNode {
-        id: "pending-remove".to_string(),
-        seq: u64::MAX,
-        dir: db.dir.clone(),
-        plan_command: "remove".to_string(),
-        node_type: "REMOVE".to_string(),
-        has_effect: true,
-        effect_kinds: vec!["packages".to_string(), "files".to_string()],
-        metadata_only: false,
-        lightweight_noop: false,
-        is_base: true,
-        is_undo: false,
-        undo_of: None,
-        completed: Vec::new(),
-        plan: plan_value,
-        result: json!({}),
-        state_before: state.clone(),
-        state_after: State::default(),
-        authorized_affected: Vec::new(),
-    });
-    let mut new_active = selection.active.clone();
-    new_active.push(synthetic_index);
-    let mut desired = recompute_desired(db, &nodes, &new_active)?;
-    // 普通 remove 保留既有 release/profile/baseline/strategy_history 档案语义；
-    // 后续 UNDO 仍会从 active chain 从链起点重算并恢复/回退这些元数据。
-    desired.state.release = state.release.clone();
-    desired.state.profile = state.profile.clone();
-    desired.state.baseline = state.baseline.clone();
-    desired.state.strategy_history = state.strategy_history.clone();
+    let mut actions = Vec::new();
+    for id in &targets {
+        let info = state.packages.get(id);
+        actions.push(crate::command_stream::L2Action {
+            instance_id: id.clone(),
+            action: "remove".to_string(),
+            version: info
+                .map(|info| info.version.clone())
+                .filter(|version| !version.is_empty())
+                .unwrap_or_else(|| "0.0.0".to_string()),
+            strategy: info
+                .map(|info| info.strategy.clone())
+                .filter(|strategy| matches!(strategy.as_str(), "tar" | "deb"))
+                .unwrap_or_else(|| "tar".to_string()),
+        });
+    }
+    let placeholder = crate::command_stream::L2Block {
+        block_id: "blk-pending".to_string(),
+        origin_cmd_seq: current_l2
+            .last()
+            .map(|block| block.origin_cmd_seq.saturating_add(1))
+            .unwrap_or(1)
+            .max(1),
+        origin_operate_id: "pending-remove".to_string(),
+        kind: "remove".to_string(),
+        actions,
+        target_instances: targets.iter().cloned().collect(),
+        metadata: json!({"command": "remove"}),
+        input_sha256: plan.plan_digest.clone(),
+    };
+    let mut candidate_l2 = current_l2.clone();
+    candidate_l2.push(placeholder);
+    let desired = fold_l2_desired(db, &candidate_l2, true)?;
 
     let root = db.install_root().to_path_buf();
     let mut target_claimed: BTreeSet<String> = BTreeSet::new();
@@ -1308,8 +1308,6 @@ pub(crate) fn execute_remove_transition(
         command.as_ref(),
         &[],
         &ChainSelection {
-            active: Vec::new(),
-            target: None,
         },
         Some(mode),
     )?;
@@ -1323,38 +1321,11 @@ pub(crate) fn execute_remove_transition(
 }
 
 pub(crate) fn lock_recover_undo(db: &StateDb) -> Result<(crate::state::StateLock, bool)> {
-    let lock = db.lock()?;
-    let operations = db.dir.join("operations");
-    for entry in std::fs::read_dir(&operations)
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        let dir = entry.path();
-        let operation = read_json(&dir.join("operation.json")).ok();
-        let plan = read_json(&dir.join("plan.json")).ok();
-        let is_undo = operation
-            .as_ref()
-            .is_some_and(|value| value["kind"].as_str() == Some("undo"))
-            || plan
-                .as_ref()
-                .is_some_and(|value| value["command"].as_str() == Some("undo"));
-        if is_undo {
-            std::fs::remove_dir_all(&dir).map_err(|error| {
-                XpkgError::from_io_error("E_TRANSITION_FAILED", "transition", &error)
-            })?;
-        }
-    }
-    let pending = !crate::transaction::pending_operations(db)?.is_empty();
-    crate::ownership::validate_state_storage(db)?;
-    crate::transaction::recover_all(db)?;
-    Ok((lock, pending))
+    crate::transaction::lock_recover(db)
 }
 
 pub fn plan_undo_at(db: &StateDb, allow_breaking_deps: bool) -> Result<Value> {
-    let nodes = build_chain(db)?;
-    let selection = select_chain(&nodes)?;
-    let transition = build_transition(db, &nodes, &selection, allow_breaking_deps)?;
+    let transition = build_l2_undo_transition(db, allow_breaking_deps)?;
     serde_json::to_value(transition.plan)
         .map_err(|e| XpkgError::io_categorized("E_TRANSITION_FAILED", "transition", &e, format!("Transition Plan 序列化失败: {}", e)))
 }
@@ -1366,9 +1337,16 @@ pub fn undo_last(
 ) -> Result<(Vec<String>, Value)> {
     crate::xpkg::ensure_execution_time()?;
     let started = std::time::Instant::now();
-    let nodes = build_chain(db)?;
-    let selection = select_chain(&nodes)?;
-    let transition = build_transition(db, &nodes, &selection, allow_breaking_deps)?;
+    let transition = build_l2_undo_transition(db, allow_breaking_deps)?;
     crate::info!("Undo 目标重算耗时 {:.3}s", started.elapsed().as_secs_f64());
-    execute_transition(db, transition, command, &nodes, &selection)
+    let (affected, _, outputs) = execute_transition_core(
+        db,
+        transition,
+        command,
+        &[],
+        &ChainSelection {
+        },
+        None,
+    )?;
+    Ok((affected, outputs))
 }

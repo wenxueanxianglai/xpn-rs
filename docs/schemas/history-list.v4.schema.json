@@ -3,22 +3,110 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
-    "operations": {
+    "blocks": {
       "items": {
         "additionalProperties": false,
         "properties": {
-          "completed": {
+          "actions": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "install",
+                    "remove"
+                  ]
+                },
+                "instance_id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "strategy": {
+                  "enum": [
+                    "tar",
+                    "deb"
+                  ]
+                },
+                "version": {
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "instance_id",
+                "action",
+                "version",
+                "strategy"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "block_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "input_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "install",
+              "remove"
+            ]
+          },
+          "metadata": {
+            "type": "object"
+          },
+          "origin_cmd_seq": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "origin_operate_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "target_instances": {
             "items": {
               "minLength": 1,
               "type": "string"
             },
-            "type": [
-              "array",
-              "null"
+            "type": "array"
+          }
+        },
+        "required": [
+          "block_id",
+          "origin_cmd_seq",
+          "origin_operate_id",
+          "kind",
+          "actions",
+          "target_instances",
+          "metadata",
+          "input_sha256"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "l2_digest": {
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "operations": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "effect_kind": {
+            "enum": [
+              "push",
+              "empty",
+              "pop",
+              "none"
             ]
           },
           "history_seq": {
-            "minimum": 0,
+            "minimum": 1,
             "type": "integer"
           },
           "kind": {
@@ -32,23 +120,26 @@
               "operation"
             ]
           },
+          "l2_digest_after": {
+            "anyOf": [
+              {
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "operate_id": {
             "minLength": 1,
             "type": "string"
-          },
-          "source": {
-            "type": [
-              "object",
-              "string",
-              "null"
-            ]
           },
           "spec": {
             "const": "xpn/4"
           },
           "status": {
             "enum": [
-              "running",
               "succeeded",
               "failed",
               "recovered"
@@ -64,7 +155,9 @@
           "operate_id",
           "history_seq",
           "kind",
-          "status"
+          "status",
+          "effect_kind",
+          "l2_digest_after"
         ],
         "type": "object"
       },

@@ -227,20 +227,32 @@ pub(super) fn apply_install_metadata(
     Ok(())
 }
 
-pub(super) fn recompute_desired_state(
+/// 纯函数 `fold_state(L2)`：从 L2 块栈重算逻辑布局，不读旧 State、不做实时环境 probe。
+pub(super) fn fold_l2_desired(
     db: &StateDb,
-    nodes: &[ChainNode],
-    active: &[usize],
+    blocks: &[crate::command_stream::L2Block],
+    include_objects: bool,
 ) -> Result<Desired> {
-    recompute_desired_impl(db, nodes, active, false)
-}
-
-pub(super) fn recompute_desired(
-    db: &StateDb,
-    nodes: &[ChainNode],
-    active: &[usize],
-) -> Result<Desired> {
-    recompute_desired_impl(db, nodes, active, true)
+    let mut nodes = Vec::with_capacity(blocks.len());
+    for block in blocks {
+        if !matches!(block.kind.as_str(), "install" | "remove") {
+            return Err(corrupt(format!(
+                "L2 块 kind 非法: {}",
+                block.kind
+            )));
+        }
+        nodes.push(ChainNode::from_l2_block(db, block)?);
+    }
+    for pair in nodes.windows(2) {
+        if pair[1].seq <= pair[0].seq {
+            return Err(corrupt(format!(
+                "L2 块 origin_cmd_seq 未严格递增: {} -> {}",
+                pair[0].seq, pair[1].seq
+            )));
+        }
+    }
+    let active: Vec<usize> = (0..nodes.len()).collect();
+    recompute_desired_impl(db, &nodes, &active, include_objects, true)
 }
 
 fn recompute_desired_impl(
@@ -248,6 +260,7 @@ fn recompute_desired_impl(
     nodes: &[ChainNode],
     active: &[usize],
     include_objects: bool,
+    pure_l2: bool,
 ) -> Result<Desired> {
     let install_root = db.install_root().to_path_buf();
     let mut defs: BTreeMap<String, DesiredInstance> = BTreeMap::new();
@@ -419,9 +432,21 @@ fn recompute_desired_impl(
             }
 
         } else if node.plan_command == "remove" {
-            let material = load_remove_material(node)?;
+            let targets: BTreeSet<String> = if pure_l2 {
+                node.frozen_targets
+                    .clone()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect()
+            } else {
+                let material = load_remove_material(node)?;
+                match &node.frozen_targets {
+                    Some(frozen) => frozen.iter().cloned().collect(),
+                    None => material.targets,
+                }
+            };
             let mut removed_dependencies = BTreeSet::new();
-            for id in &material.targets {
+            for id in &targets {
                 if let Some(def) = defs.remove(id) {
                     for dep in def.pkg_info.dependencies.keys() {
                         removed_dependencies.insert(dep.clone());
@@ -432,8 +457,7 @@ fn recompute_desired_impl(
                 .values()
                 .flat_map(|def| def.pkg_info.dependencies.keys().cloned())
                 .collect();
-            let removed_scopes: BTreeSet<String> = material
-                .targets
+            let removed_scopes: BTreeSet<String> = targets
                 .iter()
                 .filter_map(|id| xpkg::instance_scope(id).map(str::to_string))
                 .collect();
@@ -447,7 +471,7 @@ fn recompute_desired_impl(
                 !(removed_dependencies.contains(id) || scope_removed)
             });
             for history in metadata_state.strategy_history.values_mut() {
-                for id in &material.targets {
+                for id in &targets {
                     history.remove(id);
                 }
             }
@@ -473,7 +497,11 @@ fn recompute_desired_impl(
             info.strategy = def.spec.strategy.clone();
         }
         info.sha256 = Some(def.spec.sha256.clone());
-        info.operation_id = None;
+        info.operation_id = def
+            .node_dir
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .filter(|name| !name.is_empty() && name != ".xpn");
         info.ledger_sha256 = None;
         info.status = Some(crate::state::PackageStatus::Installed);
         metadata_state
@@ -487,44 +515,55 @@ fn recompute_desired_impl(
     metadata_state
         .strategy_history
         .retain(|_, entries| !entries.is_empty());
-    let current_bindings = db.load().map(|state| state.environment_bindings).unwrap_or_default();
-    let mut probed_bindings = BTreeMap::new();
-    for (id, mut binding) in bindings {
-        match crate::install::probe_system_binding(&binding, &catalog) {
-            Ok(Some(version)) => {
-                binding["detected_version"] = json!(version);
+    if pure_l2 {
+        let mut logical_bindings = BTreeMap::new();
+        for (id, mut binding) in bindings {
+            if let Some(object) = binding.as_object_mut() {
+                object.remove("detected_version");
             }
-            Ok(None) => {
-                if let Some(object) = binding.as_object_mut() {
-                    object.remove("detected_version");
-                }
-            }
-            Err(error) => {
-                // 仅对本次重算中新增/变更的绑定执行探测校验；未变更的既有绑定
-                // 保留当前状态值（例如其环境根在外部被移走，不阻断无关 UNDO）。
-                let unchanged = current_bindings.get(&id).is_some_and(|current| {
-                    let mut left = current.clone();
-                    let mut right = binding.clone();
-                    if let Some(object) = left.as_object_mut() {
-                        object.remove("detected_version");
-                    }
-                    if let Some(object) = right.as_object_mut() {
-                        object.remove("detected_version");
-                    }
-                    left == right
-                });
-                if unchanged {
-                    if let Some(current) = current_bindings.get(&id) {
-                        binding = current.clone();
-                    }
-                } else {
-                    return Err(XpkgError::io_categorized("E_TRANSITION_FAILED", "transition", &error, format!("撤销系统绑定冲突: {}", error)));
-                }
-            }
+            logical_bindings.insert(id, binding);
         }
-        probed_bindings.insert(id, binding);
+        metadata_state.environment_bindings = logical_bindings;
+    } else {
+        let current_bindings = db.load().map(|state| state.environment_bindings).unwrap_or_default();
+        let mut probed_bindings = BTreeMap::new();
+        for (id, mut binding) in bindings {
+            match crate::install::probe_system_binding(&binding, &catalog) {
+                Ok(Some(version)) => {
+                    binding["detected_version"] = json!(version);
+                }
+                Ok(None) => {
+                    if let Some(object) = binding.as_object_mut() {
+                        object.remove("detected_version");
+                    }
+                }
+                Err(error) => {
+                    // 仅对本次重算中新增/变更的绑定执行探测校验；未变更的既有绑定
+                    // 保留当前状态值（例如其环境根在外部被移走，不阻断无关 UNDO）。
+                    let unchanged = current_bindings.get(&id).is_some_and(|current| {
+                        let mut left = current.clone();
+                        let mut right = binding.clone();
+                        if let Some(object) = left.as_object_mut() {
+                            object.remove("detected_version");
+                        }
+                        if let Some(object) = right.as_object_mut() {
+                            object.remove("detected_version");
+                        }
+                        left == right
+                    });
+                    if unchanged {
+                        if let Some(current) = current_bindings.get(&id) {
+                            binding = current.clone();
+                        }
+                    } else {
+                        return Err(XpkgError::io_categorized("E_TRANSITION_FAILED", "transition", &error, format!("撤销系统绑定冲突: {}", error)));
+                    }
+                }
+            }
+            probed_bindings.insert(id, binding);
+        }
+        metadata_state.environment_bindings = probed_bindings;
     }
-    metadata_state.environment_bindings = probed_bindings;
     crate::install::recompute_broken(&mut metadata_state);
 
     if !include_objects {
@@ -574,7 +613,6 @@ fn recompute_desired_impl(
             )?
             .to_string_lossy()
             .to_string();
-            let conffile = conffile_paths.contains(&physical);
             match entry.kind.as_str() {
                 "file" => {
                     let source = entry.source.as_ref().ok_or_else(|| {
@@ -601,14 +639,12 @@ fn recompute_desired_impl(
                     let content = ContentSpec {
                         instance_id: def.instance_id.clone(),
                         package_path: package_material.path.clone(),
-                        package_sha256: package_material.sha256.clone(),
                         member: source.member.clone(),
                         substitute: entry.substitute,
                         logical_prefix: def.logical_prefix.clone(),
                         physical_prefix: def.physical_prefix.clone(),
                         expected_staged_sha: entry.sha256_staged.clone(),
                         expected_final_sha: entry.sha256_final.clone(),
-                        mtime: entry.mtime,
                     };
                     let (size, final_sha) = inspect_content(&content, &mut archives)?;
                     own_files.insert(
@@ -636,11 +672,8 @@ fn recompute_desired_impl(
                             mtime: entry.mtime,
                             target: None,
                             content: Some(content),
-                            conffile,
                             owner: def.instance_id.clone(),
                             relative: entry.path.clone(),
-                            logical_prefix: def.logical_prefix.clone(),
-                            physical_prefix: def.physical_prefix.clone(),
                         },
                     );
                 }
@@ -668,11 +701,8 @@ fn recompute_desired_impl(
                             mtime: entry.mtime,
                             target: Some(target),
                             content: None,
-                            conffile,
                             owner: def.instance_id.clone(),
                             relative: entry.path.clone(),
-                            logical_prefix: def.logical_prefix.clone(),
-                            physical_prefix: def.physical_prefix.clone(),
                         },
                     );
                 }
@@ -690,11 +720,8 @@ fn recompute_desired_impl(
                             mtime: 0,
                             target: None,
                             content: None,
-                            conffile: false,
                             owner: def.instance_id.clone(),
                             relative: entry.path.clone(),
-                            logical_prefix: def.logical_prefix.clone(),
-                            physical_prefix: def.physical_prefix.clone(),
                         },
                     );
                 }
@@ -753,11 +780,8 @@ fn recompute_desired_impl(
                     mtime: 0,
                     target: None,
                     content: None,
-                    conffile: false,
                     owner: def.instance_id.clone(),
                     relative,
-                    logical_prefix: def.logical_prefix.clone(),
-                    physical_prefix: def.physical_prefix.clone(),
                 },
             );
         }

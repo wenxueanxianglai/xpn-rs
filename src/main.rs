@@ -5,7 +5,7 @@ mod build;
 mod bump;
 mod bundle;
 mod command;
-#[allow(dead_code)]
+mod command_stream;
 mod contract;
 mod create;
 mod deb;
@@ -13,11 +13,14 @@ mod deb_builder;
 mod deployment_plan;
 mod error_catalog;
 mod graph;
+mod env_schema;
 mod identity;
 mod i18n;
 mod i18n_catalog;
 mod index;
 mod install;
+mod installed;
+mod internal_schema;
 mod json_io;
 mod lock;
 mod log;
@@ -31,6 +34,7 @@ mod profile;
 mod range;
 mod resolve;
 mod rollback;
+mod schema;
 mod sign;
 mod stage;
 mod state;
@@ -245,6 +249,9 @@ fn run() -> Result<()> {
             .map_err(|error| AppError::from(error).with_command(&invocation.name))?
     };
     if invocation.matches.get_flag("print_effective_json") {
+        crate::schema::command()
+            .validate(&config.to_value())
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_XPKG_INVALID", "invalid_document", format!("有效 Command JSON 不符合 command.v4 Schema: {e}")))?;
         print!("{}", config.canonical_json());
         return Ok(());
     }
@@ -374,6 +381,9 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
                     )?)?
                 }
             };
+            crate::schema::plan()
+                .validate(&value)
+                .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_PLAN_INVALID", "plan", format!("plan.json Schema 校验失败: {e}")))?;
             if let Some(path) = out.as_deref() {
                 crate::action::write_json_atomic(path, &value)?;
             }
@@ -424,7 +434,7 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
                 }
             };
             if json_output {
-                println!("{}", serde_json::to_string_pretty(&result)?);
+                print_json_checked(&result, "apply-result", crate::schema::apply_result())?;
             } else {
                 println!(
                     "{}",
@@ -540,13 +550,13 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
                             },
                             "error": error.to_value(),
                         });
-                        println!("{}", serde_json::to_string_pretty(&failed)?);
+                        println!("{}", crate::json_io::checked_pretty_json(&failed, "verify-result", crate::schema::verify_result())?);
                     }
                     return Err(error);
                 }
             };
             if json_output {
-                println!("{}", serde_json::to_string_pretty(&value)?);
+                print_json_checked(&value, "verify-result", crate::schema::verify_result())?;
             } else {
                 println!("{}", value["status"].as_str().unwrap_or("unknown"));
             }
@@ -603,12 +613,13 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
                 !config.boolean("no_git"),
             )?;
             if json_output {
-                print_json(&json!({
+                let value = json!({
                     "spec": xpkg::SPEC_VERSION,
                     "type": "create-result",
                     "status": "success",
                     "outputs": {"project": out},
-                }));
+                });
+                print_json_checked(&value, "create-result", crate::schema::create_result())?;
             }
         }
         CommandKind::Bump => {
@@ -618,12 +629,13 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
             bump::run_bump(&source, part.as_deref(), set.as_deref())?;
             if json_output {
                 let manifest = xpkg::load_xpkg(&source.join("xpkg.json"))?;
-                print_json(&json!({
+                let value = json!({
                     "spec": xpkg::SPEC_VERSION,
                     "type": "bump-result",
                     "status": "success",
                     "outputs": {"project": source, "version": manifest.version},
-                }));
+                });
+                print_json_checked(&value, "bump-result", crate::schema::bump_result())?;
             }
         }
         CommandKind::Graph => execute_graph(config, cwd, json_output)?,
@@ -730,7 +742,7 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
                     bundle::ExtractTrust::Unverified => warnings
                         .push("来源未验证：只读解包不等于可信安装（unverified）".to_string()),
                 }
-                print_json(&json!({
+                let value = json!({
                     "spec": xpkg::SPEC_VERSION,
                     "type": "unpack-result",
                     "command": name,
@@ -739,7 +751,8 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
                     "files": report.files,
                     "links": report.links,
                     "warnings": warnings,
-                }));
+                });
+                print_json_checked(&value, "unpack-result", crate::schema::unpack_result())?;
             }
         }
         CommandKind::Remove => {
@@ -799,7 +812,7 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
                     }
                 };
                 if json_output {
-                    print_json(&json!({
+                    let value = json!({
                         "spec": xpkg::SPEC_VERSION,
                         "type": "remove-result",
                         "command": "remove",
@@ -809,7 +822,8 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
                         "kept": outcome.kept,
                         "external_effects": outcome.external_effects,
                         "outputs": {"duration_ms": started.elapsed().as_millis()},
-                    }));
+                    });
+                    print_json_checked(&value, "remove-result", crate::schema::remove_result())?;
                 } else {
                     crate::info!(
                         "已卸载 {}：删除 {} 个对象，保留 {} 个对象，耗时 {:.3}s",
@@ -885,21 +899,36 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
                     crate::i18n::localize(&format!("  警告:存在未完成操作(需恢复/状态未定): {}", pending.join(", ")))
                 );
             }
-            let history = transaction::history_list(&db)?;
+            let actions = config.boolean("actions");
+            let history_value = transaction::history_list_value(&db, actions)?;
             if json_output {
-                print_json(&json!({
-                    "spec": xpkg::SPEC_VERSION,
-                    "type": "history-list",
-                    "operations": history,
-                }));
+                print_json(&history_value);
+            } else if actions {
+                for block in history_value["blocks"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
+                    crate::info!(
+                        "{}  {}  {}  {}",
+                        block["block_id"].as_str().unwrap_or("?"),
+                        block["origin_operate_id"].as_str().unwrap_or("?"),
+                        block["kind"].as_str().unwrap_or("?"),
+                        block["origin_cmd_seq"].as_u64().unwrap_or(0)
+                    );
+                }
             } else {
-                for operation in history {
+                for operation in history_value["operations"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                {
                     crate::info!(
                         "{}  {}  {}  {}",
                         operation["operate_id"].as_str().unwrap_or("?"),
                         operation["status"].as_str().unwrap_or("?"),
                         operation["kind"].as_str().unwrap_or("operation"),
-                        operation["source"].as_str().unwrap_or("-")
+                        operation["effect_kind"].as_str().unwrap_or("none")
                     );
                 }
             }
@@ -917,7 +946,7 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
             let id = config.text("operate_id").unwrap();
             let history = transaction::history_show(&db, &id)?;
             if json_output {
-                print_json(&history);
+                print_json_checked(&history, "history", crate::schema::history())?;
             } else {
                 crate::info!(
                     "{}  {}  {}",
@@ -940,7 +969,7 @@ fn execute(name: &str, config: &EffectiveCommand, cwd: &Path, json_output: bool)
             let id = config.text("operate_id").unwrap();
             let changes = transaction::history_diff(&db, &id)?;
             if json_output {
-                print_json(&changes);
+                print_json_checked(&changes, "package-diff", crate::schema::package_diff())?;
             } else {
                 for change in changes["items"].as_array().into_iter().flatten() {
                     crate::info!(
@@ -1154,11 +1183,12 @@ fn execute_graph(config: &EffectiveCommand, _cwd: &Path, json_output: bool) -> R
                 .collect();
             graph::export_graph(&dependencies, dot.as_deref(), png.as_deref())?;
             if json_output {
-                print_json(&graph::graph_value_with_exports(
+                let value = graph::graph_value_with_exports(
                     &dependencies,
                     dot.as_deref(),
                     png.as_deref(),
-                )?);
+                )?;
+                print_json_checked(&value, "dependency-graph", crate::schema::dependency_graph())?;
             } else if dependencies.is_empty() {
                 crate::info!("(无包)");
             } else {
@@ -1169,7 +1199,7 @@ fn execute_graph(config: &EffectiveCommand, _cwd: &Path, json_output: bool) -> R
     }
     let value = graph::run_graph(input.as_deref(), dot.as_deref(), png.as_deref())?;
     if json_output {
-        print_json(&value);
+        print_json_checked(&value, "dependency-graph", crate::schema::dependency_graph())?;
     }
     Ok(())
 }
@@ -1208,6 +1238,9 @@ fn read_failure_attempts(db: &state::StateDb) -> xpkg::Result<Option<(u32, bool,
         )
         .fail_closed()
     })? as u32;
+    crate::internal_schema::failure_attempts()
+        .validate(&value)
+        .map_err(|e| xpkg::XpkgError::new_categorized("E_RECOVERY_SNAPSHOT_INVALID", "recovery", format!("failure-attempts Schema 校验失败: {e}")).fail_closed())?;
     let operation = value["operation"].as_str().unwrap_or("").to_string();
     Ok(Some((
         attempts,
@@ -1225,16 +1258,17 @@ fn write_failure_attempts(
     if !db.dir.is_dir() {
         return Ok(());
     }
-    crate::action::write_json_atomic(
-        &failure_attempts_path(db),
-        &json!({
-            "spec": xpkg::SPEC_VERSION,
-            "type": "failure-attempts",
-            "attempts": attempts,
-            "completed": completed,
-            "operation": operation,
-        }),
-    )
+    let value = json!({
+        "spec": xpkg::SPEC_VERSION,
+        "type": "failure-attempts",
+        "attempts": attempts,
+        "completed": completed,
+        "operation": operation,
+    });
+    crate::internal_schema::failure_attempts()
+        .validate(&value)
+        .map_err(|e| xpkg::XpkgError::new_categorized("E_RECOVERY_SNAPSHOT_INVALID", "recovery", format!("failure-attempts Schema 校验失败: {e}")).fail_closed())?;
+    crate::action::write_json_atomic(&failure_attempts_path(db), &value)
 }
 
 fn clear_failure_attempts(db: &state::StateDb) {
@@ -1382,7 +1416,7 @@ fn execute_install_plan(config: &EffectiveCommand, json_output: bool) -> Result<
         }
     };
     if json_output {
-        print_json(&result);
+        print_json_checked(&result, "install-result", crate::schema::install_result())?;
     } else {
         crate::info!(
             "已安装 {} ({}, 耗时 {:.3}s)",
@@ -1501,6 +1535,11 @@ fn print_json(value: &Value) {
     println!("{}", serde_json::to_string_pretty(value).unwrap());
 }
 
+fn print_json_checked(value: &Value, label: &str, schema: &crate::schema::CompiledSchema) -> Result<()> {
+    println!("{}", crate::json_io::checked_pretty_json(value, label, schema)?);
+    Ok(())
+}
+
 fn action_result(pointer: &Path) -> Result<Value> {
     let pointer = action::pointer(pointer)?;
     let operation = PathBuf::from(
@@ -1509,6 +1548,8 @@ fn action_result(pointer: &Path) -> Result<Value> {
             .ok_or_else(|| AppError::usage("成功指针缺少 operation"))?,
     );
     let operation_record = action::read_json(&operation)?;
+    let operation_record = crate::schema::validate_value(operation_record, "operation.json", crate::schema::action_operation())
+        .map_err(|e| xpkg::XpkgError::new_categorized("E_RECOVERY_SNAPSHOT_INVALID", "recovery", e))?;
     if operation_record != pointer["record"] {
         return Err(xpkg::XpkgError::new_categorized("E_RECOVERY_SNAPSHOT_INVALID", "recovery", "成功指针与磁盘 operation 记录不一致".to_string()).into());
     }
@@ -1520,6 +1561,8 @@ fn action_result(pointer: &Path) -> Result<Value> {
         return Err(xpkg::XpkgError::new_categorized("E_RECOVERY_SNAPSHOT_INVALID", "recovery", format!("操作结果档案缺失: {}", result_path.display())).into());
     }
     let result = action::read_json(&result_path)?;
+    let result = crate::schema::validate_value(result, "result.json", crate::schema::operation_result())
+        .map_err(|e| xpkg::XpkgError::new_categorized("E_RECOVERY_SNAPSHOT_INVALID", "recovery", e))?;
     if result["spec"] != xpkg::SPEC_VERSION
         || result["type"] != "operation-result"
         || result["operate_id"] != pointer["operate_id"]
@@ -1589,6 +1632,9 @@ fn verify_subject_is_plan(input: &Path) -> Result<bool> {
 }
 
 fn print_plan_or_human(plan: &Value, json_output: bool, title: &str) -> Result<()> {
+    crate::schema::plan()
+        .validate(plan)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_PLAN_INVALID", "plan", format!("plan.json Schema 校验失败: {e}")))?;
     if json_output {
         print_json(plan);
     } else {
@@ -1619,10 +1665,12 @@ fn main() {
         }
         log::debug_error(&error.message);
         if raw_json {
-            eprintln!(
-                "{}",
-                serde_json::to_string_pretty(&error.to_value()).unwrap()
-            );
+            match crate::json_io::checked_pretty_json(&error.to_value(), "error", crate::schema::error()) {
+                Ok(text) => eprintln!("{text}"),
+                Err(schema_err) => {
+                    eprintln!("error[{}]: {} ({})", error.code, error.message, schema_err);
+                }
+            }
         } else {
             eprintln!("error[{}]: {}", error.code, error.message);
         }
@@ -1642,7 +1690,7 @@ mod tests {
         let output = json!({"artifact": "value"});
         let record = json!({
             "spec": xpkg::SPEC_VERSION,
-            "type": "test-operation",
+            "type": "build-operation",
             "operate_id": "1-1",
             "status": "succeeded",
             "stage": "finished",

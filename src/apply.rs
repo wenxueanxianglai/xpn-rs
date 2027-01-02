@@ -91,8 +91,8 @@ pub fn run_apply(
         }
         let derived_value = crate::transition::plan_undo_at(&db, allow_breaking_deps)
             .map_err(|error| xpkg::XpkgError::io_categorized("E_APPLY_FAILED", "apply", &error, format!("派生结果不一致: {}", error)))?;
-        let derived: Plan = serde_json::from_value(derived_value)
-            .map_err(|error| xpkg::XpkgError::from_io_error("E_APPLY_FAILED", "apply", &error))?;
+        let derived: Plan = crate::schema::from_value(derived_value, "派生 undo plan.json", crate::schema::plan())
+            .map_err(|error| xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", error))?;
         verify_plan_matches(&external, &derived, true)?;
         let (restored, _) = crate::transition::undo_last(&db, None, allow_breaking_deps)?;
         return Ok(json!({
@@ -456,6 +456,8 @@ pub(crate) fn require_candidate_verification(
 ) -> Result<()> {
     let report = crate::install::candidate_integrity_report(db, state, Some(scope))?;
     let document = verification_document("pre-commit-check", operation_id, scope, report.clone());
+    crate::internal_schema::verification_document().validate(&document)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", format!("校验报告 Schema 非法: {e}")))?;
     crate::action::write_json_atomic(
         &db.dir.join("operations").join(operation_id).join("pre-commit-check.json"),
         &document,
@@ -489,10 +491,13 @@ pub(crate) fn final_verification_warnings(
     };
     let status = report["summary"]["status"].as_str().unwrap_or("corrupt");
     let document = verification_document("final-check", operation_id, scope, report.clone());
-    if let Err(error) = crate::action::write_json_atomic(
-        &db.dir.join("operations").join(operation_id).join("final-check.json"),
-        &document,
-    ) {
+    let write_result = crate::internal_schema::verification_document().validate(&document)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", format!("校验报告 Schema 非法: {e}")))
+        .and_then(|_| crate::action::write_json_atomic(
+            &db.dir.join("operations").join(operation_id).join("final-check.json"),
+            &document,
+        ));
+    if let Err(error) = write_result {
         warnings.push(format!("最终检查报告持久化失败: {}", error));
     }
     if status != "complete" {
@@ -521,6 +526,7 @@ fn execute_install(
     }
 
     let mut state = db.load()?;
+    let current_l2 = crate::command_stream::fold_l1_from_disk(db)?;
     let authorization = crate::rollback::InstallAuthorization::from_verified(verified)?;
     authorization.enforce(&state)?;
 
@@ -688,27 +694,105 @@ fn execute_install(
     );
     match outcome {
         Ok(()) => {
-            let prepared = (|| -> Result<Value> {
+            let prepared = (|| -> Result<(Value, Option<Vec<crate::command_stream::L2Block>>)> {
                 if noop_skip {
                     require_candidate_verification(db, &state, &verification_instances, &tx_id)?;
                     // no-op 轻量历史：不写业务状态、不递增 generation/revision。
-                    return install_success_pointer(db, &tx_id, parent_operate_id);
+                    let pointer = install_success_pointer(db, &tx_id, parent_operate_id)?;
+                    return Ok((pointer, None));
                 }
+                let before_state = state.clone();
                 apply_media_metadata(&mut state, verified, plan, db, scope)?;
                 authorization.record(&mut state);
                 crate::install::recompute_broken(&mut state);
+                let catalog = crate::index::read_environments_catalog(&db.dir).unwrap_or_default();
+                crate::installed::refresh_observations(&mut state, &before_state, &catalog)?;
                 db.stamp_commit_state(&mut state)?;
                 require_candidate_verification(db, &state, &verification_instances, &tx_id)?;
-                crate::persistence::save_state(db, &state)?;
-                install_success_pointer(db, &tx_id, parent_operate_id)
+                let cmd_seq = crate::command_stream::load_l1_record(&db.dir.join("operations").join(&tx_id))?
+                    .ok_or_else(|| xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", "事务缺少 L1 记录".to_string()))?
+                    .cmd_seq;
+                let mut actions = Vec::new();
+                let mut target_instances = Vec::new();
+                for action in &scoped_actions {
+                    if action.action == "skip" {
+                        continue;
+                    }
+                    actions.push(crate::command_stream::L2Action {
+                        instance_id: action.instance_id.clone(),
+                        action: "install".to_string(),
+                        version: action.version.clone(),
+                        strategy: if matches!(action.strategy.as_str(), "tar" | "deb") {
+                            action.strategy.clone()
+                        } else {
+                            "tar".to_string()
+                        },
+                    });
+                    target_instances.push(action.instance_id.clone());
+                }
+                let contract_path = db
+                    .dir
+                    .join("operations")
+                    .join(&tx_id)
+                    .join("input")
+                    .join("contract.json");
+                let input_sha256 = if contract_path.is_file() {
+                    xpkg::sha256_file(&contract_path)?
+                } else {
+                    let plan_value = serde_json::to_value(plan)
+                        .map_err(|e| xpkg::XpkgError::from_io_error("E_APPLY_FAILED", "apply", &e))?;
+                    xpkg::sha256_bytes(&crate::command_stream::canonical_json_bytes(&plan_value))
+                };
+                let block = crate::command_stream::L2Block {
+                    block_id: format!("blk-{cmd_seq}"),
+                    origin_cmd_seq: cmd_seq,
+                    origin_operate_id: tx_id.clone(),
+                    kind: "install".to_string(),
+                    actions,
+                    target_instances,
+                    metadata: json!({
+                        "release": state.release,
+                        "profile": state.profile,
+                        "scope": scope,
+                        "metadata_only": metadata_only,
+                        "binding_only": binding_only,
+                    }),
+                    input_sha256,
+                };
+                let mut candidate_l2 = current_l2.clone();
+                candidate_l2.push(block);
+                db.save_with_l2(&state, &candidate_l2)?;
+                let pointer = install_success_pointer(db, &tx_id, parent_operate_id)?;
+                Ok((pointer, Some(candidate_l2)))
             })();
             match prepared {
-                Ok(pointer) => tx.commit_with_success(
-                    &state,
-                    db,
-                    &db.dir.join("successful-install.json"),
-                    pointer,
-                )?,
+                Ok((pointer, Some(candidate_l2))) => {
+                    let block = candidate_l2.last().cloned();
+                    tx.set_l2_commit(
+                        crate::command_stream::EffectKind::Push,
+                        block,
+                        candidate_l2,
+                    )?;
+                    tx.commit_with_success(
+                        &state,
+                        db,
+                        &db.dir.join("successful-install.json"),
+                        pointer,
+                    )?
+                }
+                Ok((pointer, None)) => {
+                    tx.set_l2_commit(
+                        crate::command_stream::EffectKind::Empty,
+                        None,
+                        current_l2.clone(),
+                    )?;
+                    tx.commit_with_success(
+                        &state,
+                        db,
+                        &db.dir.join("successful-install.json"),
+                        pointer,
+                    )?
+                }
                 Err(error) => {
                     if let Err(recovery) = tx.recover(db) {
                         return crate::xpkg::err_categorized("E_APPLY_FAILED", "apply", format!("{};恢复失败: {}", error, recovery));
@@ -724,7 +808,11 @@ fn execute_install(
                 error
             } else {
                 let path = db.dir.join("operations").join(&tx_id).join("hooks.json");
-                match crate::action::write_json_atomic(&path, &json!(hook_log)) {
+                let log_doc = json!(hook_log);
+                let write_res = crate::internal_schema::hooks_log().validate(&log_doc)
+                    .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", format!("hook 日志 Schema 非法: {e}")))
+                    .and_then(|_| crate::action::write_json_atomic(&path, &log_doc));
+                match write_res {
                     Ok(()) => error,
                     Err(log_error) => xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", format!(
                         "{};hook 日志持久化失败: {}",
@@ -764,7 +852,11 @@ fn execute_install(
     ));
     if !hook_log.is_empty() {
         let path = db.dir.join("operations").join(&tx_id).join("hooks.json");
-        if let Err(error) = crate::action::write_json_atomic(&path, &json!(hook_log)) {
+        let log_doc = json!(hook_log);
+        let write_res = crate::internal_schema::hooks_log().validate(&log_doc)
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", format!("hook 日志 Schema 非法: {e}")))
+            .and_then(|_| crate::action::write_json_atomic(&path, &log_doc));
+        if let Err(error) = write_res {
             post_commit_warnings.push(format!("hook 日志持久化失败: {}", error));
         }
     }
@@ -779,6 +871,8 @@ fn execute_install(
             result["external_effects"] = json!(external_effects.clone());
         }
         result["outputs"]["duration_ms"] = json!(duration_ms);
+        let result = crate::schema::validate_value(result, "result.json", crate::schema::operation_result())
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", e))?;
         crate::action::write_json_atomic(&path, &result)
     })();
     if let Err(error) = update {
@@ -961,8 +1055,8 @@ fn apply_media_metadata_fields(
     if !lock_path.is_file() {
         return Ok(());
     }
-    let lock: Value = crate::action::read_json(&lock_path)?;
-    let Some(release) = lock.get("release").filter(|value| value.is_object()) else {
+    let lock = crate::resolve::load_lock(&lock_path, "E_APPLY_FAILED", "apply")?;
+    let Some(release) = lock.release.as_ref().filter(|value| value.is_object()) else {
         return Ok(());
     };
     state.release = Some(release.clone());
@@ -1135,6 +1229,8 @@ fn persist_operation_input(
             "plan": "plan.json",
         },
     });
+    crate::schema::archive_manifest().validate(&manifest)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", format!("archive-manifest.json Schema 校验失败: {e}")))?;
     let op_dir = db.dir.join("operations").join(tx_id);
     crate::action::write_json_atomic(&op_dir.join("archive-manifest.json"), &manifest)?;
     if let Some(source) = verified.source_copy() {
@@ -1177,6 +1273,8 @@ fn catalog_would_change(verified: &crate::trustgate::VerifiedMedia, db: &StateDb
     if media["spec"].as_str() != Some("xpn/4") || media["type"] != "environments" {
         return crate::xpkg::err_categorized("E_APPLY_FAILED", "apply", "介质环境目录 spec/type 不符".to_string());
     }
+    crate::env_schema::validate_envelope(&media)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", format!("介质环境目录 envelope 非法: {}", e)))?;
     let current = crate::index::read_environments_catalog(&db.dir)?;
     let mut merged = current.clone();
     for (key, definition) in media["environments"].as_object().into_iter().flatten() {
@@ -1198,6 +1296,8 @@ fn merge_environment_catalog(
     if media["spec"].as_str() != Some("xpn/4") || media["type"] != "environments" {
         return crate::xpkg::err_categorized("E_APPLY_FAILED", "apply", "介质环境目录 spec/type 不符".to_string());
     }
+    crate::env_schema::validate_envelope(&media)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", format!("介质环境目录 envelope 非法: {}", e)))?;
     let mut catalog = crate::index::read_environments_catalog(&db.dir)?;
     for (key, definition) in media["environments"].as_object().into_iter().flatten() {
         catalog.insert(key.clone(), definition.clone());
@@ -1225,13 +1325,15 @@ fn install_success_pointer(
     let mut operation = crate::action::read_json(&operation_path)?;
     if let Some(parent) = parent_operate_id {
         operation["parent_operate_id"] = json!(parent);
+        crate::schema::operation().validate(&operation)
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", format!("operation.json Schema 校验失败: {e}")))?;
         crate::action::write_json_atomic(&operation_path, &operation)?;
     }
     let output = json!({
         "installed": db.dir.join("installed.json"),
         "sha256": xpkg::sha256_file(&db.dir.join("installed.json"))?,
     });
-    Ok(json!({
+    let pointer = json!({
         "operate_id": operation_id,
         "parent_operate_id": parent_operate_id,
         "status": "succeeded",
@@ -1251,7 +1353,9 @@ fn install_success_pointer(
             "error": Value::Null,
         },
         "output": output,
-    }))
+    });
+    crate::action::validate_pointer_value(&pointer)?;
+    Ok(pointer)
 }
 
 /// install 成功提交后持久化 hook 脚本；remove 依赖这些脚本执行 pre/post_remove。
@@ -3468,7 +3572,10 @@ fn execute_action(
     }
     if !drift.is_empty() {
         let path = db.dir.join("operations").join(tx.id()).join("drift.json");
-        crate::action::write_json_atomic(&path, &json!(drift))?;
+        let drift_doc = json!(drift);
+        crate::internal_schema::drift_log().validate(&drift_doc)
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_APPLY_FAILED", "apply", format!("drift 记录 Schema 非法: {e}")))?;
+        crate::action::write_json_atomic(&path, &drift_doc)?;
     }
     Ok(ledger)
 }

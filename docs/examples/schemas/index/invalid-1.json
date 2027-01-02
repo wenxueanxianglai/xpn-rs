@@ -1,0 +1,54 @@
+{
+  "spec": "xpn/4",
+  "type": "index",
+  "sources": [
+    {
+      "source_id": "local",
+      "index_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "packages": [
+    {
+      "description": "Demo application",
+      "license": "Apache-2.0",
+      "maintainer": "XPN Developers",
+      "source_provenance": {
+        "type": "git",
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "branch": "main",
+        "dirty": false
+      },
+      "name": "demo-app",
+      "version": "1.2.3",
+      "codename": "dev",
+      "arch": "amd64",
+      "build_id": "release-shared",
+      "build_config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "source_id": "local",
+      "dependencies": {
+        "libbase": {
+          "range": "^1.0.0",
+          "provider": "package"
+        }
+      },
+      "dependency_scopes": {
+        "libbase": "shared"
+      },
+      "prerequisites": {
+        "libc6": ">=2.35"
+      },
+      "conffiles": [
+        "etc/demo.conf"
+      ],
+      "directories": [
+        "var/lib/demo-app"
+      ],
+      "hooks": {
+        "post_install": "hooks/post_install"
+      },
+      "pkg_type": "executable",
+      "file": "sources/local/dist/demo-app-1.2.3.zxp",
+      "size": 4096
+    }
+  ]
+}

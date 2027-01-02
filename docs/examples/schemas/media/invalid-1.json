@@ -1,0 +1,24 @@
+{
+  "spec": "xpn/4",
+  "type": "media",
+  "created_at": "1970-01-01T00:00:00Z",
+  "tool_version": "4.0.0",
+  "profile": {
+    "name": "app",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "lock": {
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "index": {
+    "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+  },
+  "packages": [
+    {
+      "instance_id": "package:demo-app#release-shared",
+      "file": "sources/local/dist/demo-app-1.2.3.zxp",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 4096
+    }
+  ]
+}

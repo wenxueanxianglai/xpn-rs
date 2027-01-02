@@ -1,0 +1,15 @@
+{
+  "spec": "xpn/4",
+  "type": "remove-result",
+  "command": "remove",
+  "install_root": "/opt/app",
+  "revision": 8,
+  "removed": [
+    "package:demo-app#release-shared"
+  ],
+  "kept": [],
+  "external_effects": [],
+  "outputs": {
+    "duration_ms": 1234
+  }
+}

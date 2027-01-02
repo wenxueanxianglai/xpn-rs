@@ -243,15 +243,14 @@ impl Plan {
         Ok(())
     }
 
-    pub fn to_canonical_json(&self) -> Result<String> {
-        let value = serde_json::to_value(self)
-            .map_err(|e| xpkg::XpkgError::io_categorized("E_PLAN_INVALID", "plan", &e, format!("计划序列化失败: {}", e)))?;
-        serde_json::to_string(&value).map_err(|e| xpkg::XpkgError::io_categorized("E_PLAN_INVALID", "plan", &e, format!("计划序列化失败: {}", e)))
-    }
-
     /// 读取外部计划并验证结构 + `plan_digest` 自摘要。
     ///
     /// `verify`、`apply`、`stage` 共用这一入口，避免只信任计划自声明摘要。
+    pub fn from_schema_value(value: Value) -> Result<Plan> {
+        crate::schema::from_value(value, "plan.json", crate::schema::plan())
+            .map_err(|message| crate::xpkg::coded_err("E_PLAN_INVALID", "plan", None, message))
+    }
+
     pub fn load_validated(path: &Path) -> Result<Plan> {
         let value: Value =
             crate::json_io::read_strict_json_for(path, "E_PLAN_INVALID", "plan")?;
@@ -281,8 +280,7 @@ impl Plan {
                 }
             }
         }
-        let mut plan: Plan = serde_json::from_value(value)
-            .map_err(|e| xpkg::XpkgError::io_categorized("E_PLAN_INVALID", "plan", &e, format!("计划 JSON 非法: {}", e)))?;
+        let mut plan: Plan = Self::from_schema_value(value)?;
         if !valid_plan_digest(&plan.plan_digest) {
             return Err(xpkg::coded_err(
                 "E_PLAN_DIGEST_INVALID",
@@ -1144,8 +1142,8 @@ pub fn run_plan(
         derive_install(&verified, install_root, &db, overrides)
     })?;
     if let Some(out) = out {
-        let value: Value = serde_json::from_str(&plan.to_canonical_json()?)
-            .map_err(|e| xpkg::XpkgError::io_categorized("E_PLAN_INVALID", "plan", &e, format!("计划序列化失败: {}", e)))?;
+        let value = crate::schema::to_value(&plan, "plan.json", crate::schema::plan())
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_PLAN_INVALID", "plan", e))?;
         crate::action::write_json_atomic(out, &value)?;
     }
     Ok(plan)
@@ -1207,19 +1205,14 @@ pub(crate) fn environment_bindings(media_root: &Path) -> Result<Value> {
     if !lock.is_file() {
         return Ok(json!({}));
     }
-    let value: Value =
-        crate::json_io::read_strict_json_for(&lock, "E_PLAN_INVALID", "plan")?;
+    let value = crate::json_io::read_strict_json_for(&lock, "E_PLAN_INVALID", "plan")?;
+    let lock_doc: crate::resolve::LockDoc = crate::schema::from_value(value, "xp_lock.json", crate::schema::lock())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_PLAN_INVALID", "plan", e))?;
     let mut bindings: BTreeMap<String, Value> = BTreeMap::new();
-    match value.get("environment_bindings") {
-        Some(Value::Array(items)) => {
-            for item in items {
-                if let Some(id) = item["instance_id"].as_str() {
-                    bindings.insert(id.to_string(), item.clone());
-                }
-            }
+    for item in &lock_doc.environment_bindings {
+        if let Some(id) = item["instance_id"].as_str() {
+            bindings.insert(id.to_string(), item.clone());
         }
-        None | Some(Value::Null) => {}
-        Some(_) => return crate::xpkg::err_categorized("E_PLAN_INVALID", "plan", "lock environment_bindings 必须是数组（零兼容）".to_string()),
     }
     Ok(json!(bindings))
 }

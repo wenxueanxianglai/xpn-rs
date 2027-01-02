@@ -1,0 +1,22 @@
+{
+  "spec": "xpn/4",
+  "type": "package-diff",
+  "items": [
+    {
+      "instance_id": "package:demo-app#release-shared",
+      "provider": "package",
+      "action": "upgrade",
+      "old_version": "1.2.2",
+      "new_version": "1.2.3",
+      "old_build_id": "release-shared",
+      "new_build_id": "release-shared",
+      "old_strategy": "tar",
+      "new_strategy": "tar",
+      "old_prefix": "/opt/demo",
+      "new_prefix": "/opt/demo",
+      "old_file_count": 2,
+      "new_file_count": 3,
+      "backup_dir": "/opt/app/.xpn/operations/1"
+    }
+  ]
+}

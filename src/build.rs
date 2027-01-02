@@ -646,10 +646,10 @@ fn ros_preflight(
         current = directory.parent();
     }
     if let Some(path) = catalog_path {
-        let catalog: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(&path).map_err(|e| XpkgError::from_io_error("E_BUILD_FAILED", "build", &e))?,
-        )
-        .map_err(|e| XpkgError::from_io_error("E_BUILD_FAILED", "build", &e))?;
+        let catalog: serde_json::Value =
+            crate::json_io::read_strict_json_for(&path, "E_BUILD_FAILED", "build")?;
+        crate::env_schema::validate_envelope(&catalog)
+            .map_err(|e| XpkgError::new_categorized("E_BUILD_FAILED", "build", format!("environments.json envelope 非法: {}", e)))?;
         for (name, dependency) in xpkg
             .dependencies
             .iter()
@@ -1394,10 +1394,10 @@ fn apply_system_environments(
     if !path.is_file() {
         return Ok(());
     }
-    let catalog: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(&path).map_err(|e| XpkgError::from_io_error("E_BUILD_FAILED", "build", &e))?,
-    )
-    .map_err(|e| XpkgError::from_io_error("E_BUILD_FAILED", "build", &e))?;
+    let catalog: serde_json::Value =
+        crate::json_io::read_strict_json_for(&path, "E_BUILD_FAILED", "build")?;
+    crate::env_schema::validate_envelope(&catalog)
+        .map_err(|e| XpkgError::new_categorized("E_BUILD_FAILED", "build", format!("environments.json envelope 非法: {}", e)))?;
     for (name, dependency) in xpkg
         .dependencies
         .iter()

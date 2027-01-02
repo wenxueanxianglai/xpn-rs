@@ -10,7 +10,7 @@
 - `xpn build --in <项目目录>`、`xpn pack --in <项目目录>` 读取该文件。
 - 在源码根执行 `xpn build` / `xpn pack` 时，xpn 会递归发现所有 `xpkg.json`，按依赖拓扑序处理。
 - JSON 必须严格合法：不允许注释、重复 key 或未知字段；重复 key 会以字段路径报错。
-- 源码侧可以省略 `arch`；`xpn pack --arch amd64|arm64|all` 会把 `arch` 注入包内 `.xpn/xpkg.json`。
+- 源码侧可以省略 `arch`；`xpn pack --arch amd64|arm64` 会把 `arch` 注入包内 `.xpn/xpkg.json`。
 
 ## 2. 最小可用文件
 
@@ -228,10 +228,10 @@ xpn pack --in . --arch amd64
 ```bash
 python3 - <<'PY'
 import json
-from jsonschema import Draft7Validator
+from jsonschema import Draft202012Validator
 schema = json.load(open("docs/schemas/xpkg.v4.schema.json"))
 value = json.load(open("path/to/xpkg.json"))
-Draft7Validator(schema).validate(value)
+Draft202012Validator(schema).validate(value)
 PY
 ```
 

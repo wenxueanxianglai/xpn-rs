@@ -27,7 +27,7 @@ fn xpkg_json(
     ptype: &str,
     deps: Option<serde_json::Value>,
     prereq: Option<serde_json::Value>,
-) -> String {
+) -> Result<String> {
     // 不写 install_prefix:部署布局由 bundle/install 的 profile 决定
     let mut x = json!({
         "spec": "xpn/4", "name": name, "version": "0.1.0",
@@ -48,7 +48,10 @@ fn xpkg_json(
             "ros": {"distribution": "humble"},
         });
     }
-    serde_json::to_string_pretty(&x).unwrap() + "\n"
+    crate::schema::xpkg()
+        .validate(&x)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_CREATE_FAILED", "create", format!("生成 xpkg.json Schema 校验失败: {e}")))?;
+    Ok(serde_json::to_string_pretty(&x).unwrap() + "\n")
 }
 
 pub fn run_create(
@@ -103,7 +106,7 @@ pub fn run_create(
             };
             write(
                 &dest.join("xpkg.json"),
-                &xpkg_json(name, codename, ptype, None, None),
+                &xpkg_json(name, codename, ptype, None, None)?,
             )?;
             write(&dest.join("CMakeLists.txt"), &format!(
                 "cmake_minimum_required(VERSION 3.16)\nproject({} VERSION 0.1.0)\n\n\
@@ -120,7 +123,7 @@ pub fn run_create(
         "executable" => {
             write(
                 &dest.join("xpkg.json"),
-                &xpkg_json(name, codename, ptype, None, None),
+                &xpkg_json(name, codename, ptype, None, None)?,
             )?;
             write(
                 &dest.join("CMakeLists.txt"),
@@ -145,7 +148,7 @@ pub fn run_create(
                     ptype,
                     None,
                     Some(json!({"ros": "humble", "ros-humble-rclcpp": ""})),
-                ),
+                )?,
             )?;
             write(&dest.join("CMakeLists.txt"), &format!(
                 "cmake_minimum_required(VERSION 3.16)\nproject({})\n\n\
@@ -175,7 +178,7 @@ pub fn run_create(
         "resource" => {
             write(
                 &dest.join("xpkg.json"),
-                &xpkg_json(name, codename, ptype, None, None),
+                &xpkg_json(name, codename, ptype, None, None)?,
             )?;
             write(
                 &dest
@@ -192,7 +195,7 @@ pub fn run_create(
         "meta" => {
             write(
                 &dest.join("xpkg.json"),
-                &xpkg_json(name, codename, ptype, Some(json!({})), None),
+                &xpkg_json(name, codename, ptype, Some(json!({})), None)?,
             )?;
         }
         _ => unreachable!(),

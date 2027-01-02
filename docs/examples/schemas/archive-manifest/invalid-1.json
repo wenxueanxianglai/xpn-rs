@@ -1,0 +1,29 @@
+{
+  "spec": "xpn/4",
+  "type": "archive-manifest",
+  "operate_id": "op-1",
+  "contract_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "contract_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "profile_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "lock_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "environments_sha256": null,
+  "scope": null,
+  "media": {
+    "kind": "dir",
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "packages": [
+    {
+      "instance_id": "package:demo-app#release-shared",
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "path": "package-store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.zxp"
+    }
+  ],
+  "materials": {
+    "contract": "input/contract.json",
+    "profile": "input/xprofile.json",
+    "lock": "input/xp_lock.json",
+    "environments": null,
+    "plan": "plan.json"
+  }
+}

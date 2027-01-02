@@ -1,0 +1,9 @@
+{
+  "spec": "xpn/4",
+  "type": "transaction",
+  "status": "committed",
+  "completed": [
+    "package:demo-app#release-shared"
+  ],
+  "inflight": null
+}

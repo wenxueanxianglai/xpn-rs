@@ -468,7 +468,7 @@ pub(crate) fn check_target(entry: &IndexEntry, package: &Path) -> Result<()> {
             ));
         }
     }
-    if target.arch != "all" && target.arch != host_arch() {
+    if target.arch != host_arch() {
         return crate::xpkg::err_categorized("E_INSTALL_FAILED", "install", format!("{}: 目标 arch 不符", entry.name));
     }
     let ldd_output = std::process::Command::new("ldd")
@@ -821,6 +821,8 @@ pub fn install(opts: &InstallOptions) -> Result<Vec<PlanEntry>> {
     let embedded_bundle = verified.root().join("successful-bundle.json");
     let embedded_bundle_parent = if embedded_bundle.is_file() {
         let value = crate::json_io::read_strict_json_for(&embedded_bundle, "E_INSTALL_FAILED", "install")?;
+        crate::schema::pointer().validate(&value)
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_INSTALL_FAILED", "install", format!("内嵌 successful-bundle.json Schema 非法: {e}")))?;
         value["operate_id"].as_str().map(str::to_string)
     } else {
         None
@@ -972,12 +974,14 @@ fn install_with_contract(
             )
         })
         .collect::<Vec<_>>();
+    let value = serde_json::to_value(&plan).map_err(|e| XpkgError::from_io_error("E_INSTALL_FAILED", "install", &e))?;
+    crate::schema::plan().validate(&value)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_PLAN_INVALID", "plan", format!("plan.json Schema 校验失败: {e}")))?;
     if opts.only_check {
         // check 与 install 使用同一授权判定（只读，不取锁/不建目录）。
         let authorization = crate::rollback::InstallAuthorization::from_verified(verified)?;
         authorization.enforce(&db.load()?)?;
         if opts.json_plan {
-            let value = serde_json::to_value(&plan).map_err(|e| XpkgError::from_io_error("E_INSTALL_FAILED", "install", &e))?;
             println!(
                 "{}",
                 serde_json::to_string_pretty(&value).map_err(|e| XpkgError::from_io_error("E_INSTALL_FAILED", "install", &e))?
@@ -988,7 +992,6 @@ fn install_with_contract(
     let directory = db.dir.join("tmp");
     crate::atomic_fs::create_dir_all_synced(&directory)?;
     let path = directory.join(format!("plan-{}.json", crate::action::operation_id()?));
-    let value = serde_json::to_value(&plan).map_err(|e| XpkgError::from_io_error("E_INSTALL_FAILED", "install", &e))?;
     crate::action::write_json_atomic(&path, &value)?;
     // install 已取锁并 recover；apply 只执行内存中的同一份 Plan，不再读盘。
     // 前置条件若已在创建 `.xpn` 之前验证，就不能再用当前（已被自身创建的目录
@@ -2026,7 +2029,7 @@ pub fn run_list(install_root: &Path, json_output: bool) -> Result<()> {
         if let Some(release) = &state.release {
             value["release"] = release.clone();
         }
-        println!("{}", serde_json::to_string_pretty(&value).unwrap());
+        println!("{}", crate::json_io::checked_pretty_json(&value, "installed-list", crate::schema::installed_list())?);
         return Ok(());
     }
     match &state.release {
@@ -2163,7 +2166,7 @@ pub fn run_show(install_root: &Path, name: &str, json_output: bool) -> Result<()
     }
     let name = resolved_name.as_str();
     if let Some(value) = json_value {
-        println!("{}", serde_json::to_string_pretty(&value).unwrap());
+        println!("{}", crate::json_io::checked_pretty_json(&value, "installed-instance", crate::schema::installed_instance())?);
         return Ok(());
     }
     crate::info!("包名:     {}", name);
@@ -2287,7 +2290,7 @@ pub(crate) fn integrity_report(
             },
         });
         if json_output {
-            println!("{}", serde_json::to_string_pretty(&report).unwrap());
+            println!("{}", crate::json_io::checked_pretty_json(&report, "integrity-report", crate::schema::integrity_report())?);
         }
         return crate::xpkg::err_categorized("E_INSTALL_FAILED", "install", format!("安装根不存在: {}", install_root.display()));
     }
@@ -2325,7 +2328,7 @@ pub(crate) fn integrity_report(
                 },
             });
             if json_output {
-                println!("{}", serde_json::to_string_pretty(&report).unwrap());
+                println!("{}", crate::json_io::checked_pretty_json(&report, "integrity-report", crate::schema::integrity_report())?);
             }
             return crate::xpkg::err_categorized("E_INSTALL_FAILED", "install", "存在未完成操作且状态不可读;请先恢复".to_string());
         }
@@ -2817,7 +2820,7 @@ pub(crate) fn integrity_report(
         },
     });
     if json_output {
-        println!("{}", serde_json::to_string_pretty(&report).unwrap());
+        println!("{}", crate::json_io::checked_pretty_json(&report, "integrity-report", crate::schema::integrity_report())?);
     } else {
         crate::info!(
             "完整性: {} ({} 项, ok={}, missing={}, modified={}, type_changed={}, permission_changed={})",
@@ -2845,10 +2848,11 @@ pub(crate) fn candidate_integrity_report(
     state: &State,
     scope: Option<&BTreeSet<String>>,
 ) -> Result<Value> {
-    let mut document = serde_json::to_value(state).map_err(|error| XpkgError::from_io_error("E_INSTALL_FAILED", "install", &error))?;
-    document["spec"] = json!(SPEC_VERSION);
-    document["type"] = json!("installed-state");
-    State::from_document(document)?;
+    state.validate()?;
+    let state_doc = serde_json::to_value(state).map_err(|error| XpkgError::from_io_error("E_INSTALL_FAILED", "install", &error))?;
+    crate::internal_schema::state_dto()
+        .validate(&state_doc)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_STATE_FAILED", "state", format!("候选 State Schema 校验失败: {e}")))?;
     integrity_report(db.install_root(), Some(state), scope, true, false)
         .map_err(|error| XpkgError::new_categorized("E_INSTALL_FAILED", "install", format!("候选完整性检查失败: {}", error.message)))
 }

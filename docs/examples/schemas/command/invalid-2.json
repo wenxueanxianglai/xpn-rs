@@ -1,0 +1,11 @@
+{
+  "spec": "xpn/4",
+  "type": "command",
+  "command": "history list",
+  "effective": false,
+  "in": "plan.json",
+  "artifacts": "./artifacts",
+  "media": "./media",
+  "instance": "package:demo-app#release-shared",
+  "actions": "yes"
+}

@@ -1,0 +1,78 @@
+{
+  "$id": "https://xpn.local/schema/pointer.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "operate_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "operation": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "output": {
+      "type": "object"
+    },
+    "parent_operate_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "record": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": "null"
+        },
+        "input": {
+          "type": "object"
+        },
+        "operate_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "output": {
+          "type": "object"
+        },
+        "spec": {
+          "const": "xpn/4"
+        },
+        "stage": {
+          "const": "finished"
+        },
+        "status": {
+          "const": "succeeded"
+        },
+        "type": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec",
+        "type",
+        "operate_id",
+        "status",
+        "stage",
+        "input",
+        "output",
+        "error"
+      ],
+      "type": "object"
+    },
+    "status": {
+      "const": "succeeded"
+    }
+  },
+  "required": [
+    "operate_id",
+    "operation",
+    "record",
+    "status",
+    "output"
+  ],
+  "title": "action success pointer",
+  "type": "object"
+}

@@ -1,0 +1,45 @@
+{
+  "spec": "xpn/4",
+  "type": "lock",
+  "resolved": [
+    {
+      "instance_id": "package:libbase#release-shared",
+      "name": "libbase",
+      "source_id": "local",
+      "description": "Demo application",
+      "license": "Apache-2.0",
+      "maintainer": "XPN Developers",
+      "source_provenance": {
+        "type": "git",
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "branch": "main",
+        "dirty": false
+      },
+      "version": "1.0.0",
+      "codename": "dev",
+      "build_id": "release-shared",
+      "arch": "amd64",
+      "build_config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "file": "sources/local/dist/libbase-1.0.0.zxp",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  ],
+  "environment_bindings": [
+    {
+      "instance_id": "system/package:ros-humble#system",
+      "environment": "ros-humble",
+      "definition_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected_version": "0.0.0",
+      "provider": "system"
+    }
+  ],
+  "install_order": [
+    "package:libbase#release-shared",
+    "package:demo-app#release-shared"
+  ],
+  "release": {
+    "name": "demo",
+    "version": "1.2.3",
+    "codename": "dev"
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "$id": "https://xpn.local/schema/history.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "after": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "before": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "bindings": {
+      "items": {
+        "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "input": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": [
+        "string",
+        "object"
+      ]
+    },
+    "operate_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "operation": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": "object"
+    },
+    "packages": {
+      "items": {
+        "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "plan": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "result": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": "object"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "state_after": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "state_before": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "transaction": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "type": {
+      "const": "history"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "operation",
+    "result",
+    "packages",
+    "bindings"
+  ],
+  "title": "operation history detail",
+  "type": "object"
+}

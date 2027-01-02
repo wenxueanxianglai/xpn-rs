@@ -1,0 +1,44 @@
+{
+  "spec": "xpn/4",
+  "type": "file-ledger",
+  "instance_id": "package:demo-app#release-shared",
+  "root": "/opt/app",
+  "logical_prefix": "/opt/demo",
+  "physical_prefix": "/opt/demo",
+  "manager": "tar",
+  "files": {
+    "bin/demo": {
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "size": 1024,
+      "mode": 493,
+      "uid": 0,
+      "gid": 0,
+      "mtime": 1700000000,
+      "kind": "file"
+    }
+  },
+  "links": {
+    "bin/demo-link": "demo"
+  },
+  "conffiles": {
+    "etc/demo.conf": {
+      "sha256_initial": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "sha256_current": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "state": "pristine",
+      "action_on_remove": "keep"
+    }
+  },
+  "directories": [
+    {
+      "path": "var/lib/demo-app",
+      "mode": 493,
+      "uid": 0,
+      "gid": 0
+    }
+  ],
+  "operation_id": "000001-100-1",
+  "ledger_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+}

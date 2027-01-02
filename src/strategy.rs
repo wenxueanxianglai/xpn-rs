@@ -299,8 +299,7 @@ fn validate_manifest_and_contract(
     let (contract_value, contract_bytes) =
         crate::json_io::read_strict_json_and_bytes_for(&contract_path, "E_STRATEGY_FAILED", "strategy")?;
     let contract_sha256 = xpkg::sha256_bytes(&contract_bytes);
-    let mut contract: Contract = serde_json::from_value(contract_value)
-        .map_err(|e| xpkg::XpkgError::io_categorized("E_STRATEGY_FAILED", "strategy", &e, format!("contract.json 非法: {}", e)))?;
+    let mut contract: Contract = crate::contract::from_schema_value(contract_value, "E_STRATEGY_FAILED", "strategy")?;
     contract.validate()?;
     for directory in &contract.directories {
         let path = if directory.path.is_empty() {
@@ -853,6 +852,8 @@ pub fn run_strategy(manifest_path: &Path, out: &Path, strategy: &str) -> Result<
         crate::json_io::read_strict_json_for(manifest_path, "E_STRATEGY_FAILED", "strategy")?;
     let (stage_root, tree_root, contract, contract_sha256, items, roots) =
         validate_manifest_and_contract(manifest_path, &manifest)?;
+    let manifest = crate::schema::validate_value(manifest, "stage-manifest.json", crate::schema::stage_manifest())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_STRATEGY_FAILED", "strategy", e))?;
     let (deb_metadata, deb_probe_names) = if strategy == "deb" {
         let (metadata, probe_names) = load_stage_packages(&stage_root, &contract)?;
         (Some(metadata), Some(probe_names))
@@ -1066,6 +1067,8 @@ pub fn run_strategy(manifest_path: &Path, out: &Path, strategy: &str) -> Result<
     });
     let digest = crate::stage::manifest_digest(&artifact_manifest)?;
     artifact_manifest["manifest_sha256"] = json!(digest);
+    let artifact_manifest = crate::schema::validate_value(artifact_manifest, "artifact-manifest.json", crate::schema::artifact_manifest())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_STRATEGY_FAILED", "strategy", e))?;
     let staged_manifest = staging.path().join("artifact-manifest.json");
     crate::action::write_json_atomic(&staged_manifest, &artifact_manifest)?;
 
@@ -1104,10 +1107,6 @@ struct PayloadEntry {
     mode: u32,
     uid: u32,
     gid: u32,
-    #[allow(dead_code)]
-    size: u64,
-    #[allow(dead_code)]
-    sha256: Option<String>,
     target: Option<String>,
     data: Option<Vec<u8>>,
 }
@@ -1163,8 +1162,6 @@ fn payload_for_instance(
                     mode: item.mode & 0o7777,
                     uid: item.uid,
                     gid: item.gid,
-                    size: item.size,
-                    sha256: Some(sha),
                     target: None,
                     data: Some(data),
                 });
@@ -1180,8 +1177,6 @@ fn payload_for_instance(
                     mode: item.mode & 0o7777,
                     uid: item.uid,
                     gid: item.gid,
-                    size: 0,
-                    sha256: None,
                     target: Some(target),
                     data: None,
                 });
@@ -1214,8 +1209,6 @@ fn payload_for_instance(
             mode,
             uid,
             gid,
-            size: 0,
-            sha256: None,
             target: None,
             data: None,
         })
@@ -1712,6 +1705,8 @@ fn load_stage_packages(
         ));
     }
     let value = crate::json_io::read_strict_json_for(&path, "E_STRATEGY_FAILED", "strategy")?;
+    crate::schema::stage_packages().validate(&value)
+        .map_err(|error| xpkg::XpkgError::new_categorized("E_STRATEGY_FAILED", "strategy", format!("stage packages.json Schema 非法: {error}")))?;
     let parsed: StagePackages = serde_json::from_value(value).map_err(|error| {
         xpkg::XpkgError::io_categorized(
             "E_STRATEGY_FAILED",
@@ -1767,16 +1762,3 @@ fn file_stem(package_name: &str, instance_id: &str) -> String {
     format!("{}-{}", package_name, scope)
 }
 
-/// 供 artifact-manifest 使用者按 instance 查找 artifacts。
-#[allow(dead_code)]
-pub fn artifacts_by_instance(manifest: &Value) -> BTreeMap<String, String> {
-    let mut map = BTreeMap::new();
-    for item in manifest["items"].as_array().into_iter().flatten() {
-        if let (Some(instance_id), Some(artifact)) =
-            (item["instance_id"].as_str(), item["artifact"].as_str())
-        {
-            map.insert(instance_id.to_string(), artifact.to_string());
-        }
-    }
-    map
-}

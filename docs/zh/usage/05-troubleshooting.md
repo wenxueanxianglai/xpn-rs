@@ -11,7 +11,7 @@
 
 ## 2. 文件格式/协议错误
 
-- 只接受 `spec=xpn/4`、`zxp/4`、`xpse/4` 与 38 个 v4 Schema；旧协议/旧容器/旧签名格式/未知字段/重复 JSON key 一律拒绝。
+- 只接受 `spec=xpn/4`、`zxp/4`、`xpse/4` 与 43 个 v4 Schema；旧协议/旧容器/旧签名格式/未知字段/重复 JSON key 一律拒绝。
 - `xpkg.json` 中 `type` 必须为 `xpkg`，`pkg_type` 必填（`shared_library|static_library|executable|ros|resource|meta`）；`version` 为 `x.y.z`；非法字段/路径/链接直接拒绝。
 - 校验 Schema：字段约束以 `docs/schemas/*.v4.schema.json` 为准，可用任意 JSON Schema Draft-07 校验器（如 Python `jsonschema` 库）校验 JSON 文档。
 

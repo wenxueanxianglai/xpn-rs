@@ -1,0 +1,9 @@
+{
+  "spec": "xpn/4",
+  "type": "binding-change",
+  "instance_id": "system:ros-humble",
+  "old_binding": null,
+  "new_binding": {
+    "environment": "ros-humble"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "spec": "xpn/4",
+  "type": "build-operation",
+  "operate_id": "1798810000000000000-1",
+  "status": "succeeded",
+  "stage": "finished",
+  "input": {
+    "command": {
+      "command": "pack",
+      "spec": "xpn/4",
+      "type": "command"
+    }
+  },
+  "output": {
+    "artifacts": []
+  },
+  "error": null,
+  "history_seq": 1
+}

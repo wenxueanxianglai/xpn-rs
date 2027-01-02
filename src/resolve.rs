@@ -6,6 +6,7 @@ use crate::xpkg::{
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use serde::{Deserialize, Serialize};
 
 pub fn index_file(media_dir: &Path) -> Result<PathBuf> {
     let pointer = media_dir.join("successful-index.json");
@@ -27,13 +28,65 @@ pub fn index_file(media_dir: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub fn load_index(media_dir: &Path) -> Result<Value> {
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockResolved {
+    pub instance_id: String,
+    pub name: String,
+    pub source_id: String,
+    pub version: String,
+    pub codename: String,
+    pub build_id: String,
+    pub arch: String,
+    pub build_config_hash: String,
+    pub file: String,
+    pub sha256: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub license: Option<String>,
+    #[serde(default)]
+    pub maintainer: Option<String>,
+    #[serde(default)]
+    pub scope: Option<String>,
+    #[serde(default)]
+    pub build_environment_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_provenance: Option<crate::xpkg::SourceProvenance>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LockDoc {
+    pub spec: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub resolved: Vec<LockResolved>,
+    pub environment_bindings: Vec<Value>,
+    pub install_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_operation: Option<Value>,
+}
+
+pub fn load_lock(path: &Path, code: &str, category: &str) -> Result<LockDoc> {
+    let value = crate::action::read_json(path)?;
+    crate::schema::from_value(value, "xp_lock.json", crate::schema::lock())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized(code, category, e))
+}
+
+pub fn load_index(media_dir: &Path) -> Result<crate::index::IndexDoc> {
     let path = index_file(media_dir)?;
     if !path.is_file() {
         return crate::xpkg::err_categorized("E_RESOLVE_FAILED", "resolve", format!("介质缺少 xp_index.json: {}", media_dir.display()));
     }
-    let mut index = crate::action::read_json(&path)?;
-    index["__media_root"] = json!(media_dir.to_string_lossy());
+    let raw_index = crate::action::read_json(&path)?;
+    let mut index: crate::index::IndexDoc = crate::schema::from_value(raw_index, "xp_index.json", crate::schema::index())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_RESOLVE_FAILED", "resolve", e))?;
+    index.media_root = Some(media_dir.to_path_buf());
     Ok(index)
 }
 
@@ -296,20 +349,31 @@ fn environment_for(reqs: &[Requirement], catalogs: &Value, key: &Node) -> Result
     }))
 }
 
-fn load_catalogs(index: &Value) -> Result<Value> {
-    if index.get("environments").is_some() {
-        return Ok(json!({"environments": index["environments"]}));
+fn validate_resolve_catalog(value: &Value) -> Result<()> {
+    let Some(envs) = value.get("environments").and_then(Value::as_object) else {
+        return crate::xpkg::err_categorized("E_RESOLVE_FAILED", "resolve", "环境目录缺少对象 environments".to_string());
+    };
+    for (key, def) in envs {
+        if let Err(error) = crate::index::validate_environment_definition(def, key) {
+            return crate::xpkg::err_categorized("E_RESOLVE_FAILED", "resolve", format!("环境目录条目 {} 非法: {}", key, error));
+        }
     }
-    let path = Path::new(index["__media_root"].as_str().unwrap_or(".")).join("environments.json");
+    Ok(())
+}
+
+fn load_catalogs(index: &crate::index::IndexDoc) -> Result<Value> {
+    let root = index.media_root.as_deref().unwrap_or_else(|| Path::new("."));
+    let path = root.join("environments.json");
     if path.is_file() {
-        return crate::action::read_json(&path);
+        let value = crate::action::read_json(&path)?;
+        validate_resolve_catalog(&value)?;
+        return Ok(value);
     }
     Ok(json!({"environments": {}}))
 }
 
-fn resolve_inner(index: &Value, targets: &[String]) -> Result<Resolution> {
-    let entries: Vec<IndexEntry> =
-        serde_json::from_value(index["packages"].clone()).map_err(|e| XpkgError::from_io_error("E_RESOLVE_FAILED", "resolve", &e))?;
+fn resolve_inner(index: &crate::index::IndexDoc, targets: &[String]) -> Result<Resolution> {
+    let entries: Vec<IndexEntry> = index.packages.clone();
     let catalogs = load_catalogs(index)?;
     let mut pool: BTreeMap<String, Vec<IndexEntry>> = BTreeMap::new();
     for entry in entries {
@@ -624,47 +688,40 @@ fn resolve_inner(index: &Value, targets: &[String]) -> Result<Resolution> {
     Ok((packages, bindings))
 }
 
-pub fn selected_entries_with_ids(index: &Value, lock: &Value) -> Result<Vec<(String, IndexEntry)>> {
-    if !crate::xpkg::spec_supported(index["spec"].as_str().unwrap_or(""))
-        || !crate::xpkg::spec_supported(lock["spec"].as_str().unwrap_or(""))
-    {
+pub fn selected_entries_with_ids(index: &crate::index::IndexDoc, lock: &LockDoc) -> Result<Vec<(String, IndexEntry)>> {
+    if !crate::xpkg::spec_supported(&index.spec) || !crate::xpkg::spec_supported(&lock.spec) {
         return crate::xpkg::err_categorized("E_RESOLVE_FAILED", "resolve", "index/lock spec 版本不符".to_string());
     }
-    let candidates: Vec<IndexEntry> =
-        serde_json::from_value(index["packages"].clone()).map_err(|e| XpkgError::from_io_error("E_RESOLVE_FAILED", "resolve", &e))?;
-    let resolved = lock["resolved"]
-        .as_array()
-        .ok_or_else(|| XpkgError::new_categorized("E_RESOLVE_FAILED", "resolve", "lock 缺少 resolved 数组".to_string()))?;
-    let order: Vec<String> = serde_json::from_value(lock["install_order"].clone())
-        .map_err(|e| XpkgError::io_categorized("E_RESOLVE_FAILED", "resolve", &e, format!("lock install_order 非法: {}", e)))?;
+    let candidates = &index.packages;
+    let resolved = &lock.resolved;
+    let order = &lock.install_order;
     let resolved_ids: BTreeSet<String> = resolved
         .iter()
-        .filter_map(|entry| entry["instance_id"].as_str().map(str::to_string))
+        .map(|entry| entry.instance_id.clone())
         .collect();
     if resolved_ids.len() != resolved.len() || resolved_ids != order.iter().cloned().collect() {
         return crate::xpkg::err_categorized("E_RESOLVE_FAILED", "resolve", "lock 的 install_order 与 resolved.instance_id 集合不一致".to_string());
     }
     let mut selected = BTreeMap::new();
     for item in resolved {
-        let id = item["instance_id"].as_str().unwrap_or("");
+        let id = item.instance_id.as_str();
         let matches: Vec<_> = candidates
             .iter()
             .filter(|entry| {
-                entry.name == item["name"]
-                    && entry.version == item["version"]
-                    && entry.arch == item["arch"]
-                    && entry.build_id == item["build_id"]
-                    && entry.source_id == item["source_id"]
-                    && entry.file == item["file"]
-                    && entry.sha256 == item["sha256"]
-                    && entry.build_environment_sha256.as_deref()
-                        == item.get("build_environment_sha256").and_then(Value::as_str)
+                entry.name == item.name
+                    && entry.version == item.version
+                    && entry.arch == item.arch
+                    && entry.build_id == item.build_id
+                    && entry.source_id == item.source_id
+                    && entry.file == item.file
+                    && entry.sha256 == item.sha256
+                    && entry.build_environment_sha256.as_deref() == item.build_environment_sha256.as_deref()
             })
             .collect();
         if matches.len() != 1 {
             return crate::xpkg::err_categorized("E_RESOLVE_FAILED", "resolve", format!("lock 条目无法唯一匹配 index: {}", id));
         }
-        let scope = item["scope"].as_str();
+        let scope = item.scope.as_deref();
         if id != matches[0].instance_id(scope) {
             return crate::xpkg::err_categorized("E_RESOLVE_FAILED", "resolve", format!("lock instance_id 与 scope/build_id 不一致: {}", id));
         }
@@ -754,10 +811,7 @@ pub fn selected_entries_with_ids(index: &Value, lock: &Value) -> Result<Vec<(Str
         }
     }
     let catalogs = load_catalogs(index)?;
-    let bindings = lock["environment_bindings"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let bindings = &lock.environment_bindings;
     for (node, requirements) in system_requirements {
         let expected = environment_for(&requirements, &catalogs, &node)?;
         let existing = bindings
@@ -783,7 +837,7 @@ pub fn selected_entries_with_ids(index: &Value, lock: &Value) -> Result<Vec<(Str
     }
     Ok(entries)
 }
-pub fn build_lock_for(index: &Value, targets: &[String]) -> Result<Value> {
+pub fn build_lock_for(index: &crate::index::IndexDoc, targets: &[String]) -> Result<LockDoc> {
     let (entries, bindings) = if targets.iter().any(|target| target.contains('/')) {
         let (all_entries, all_bindings) = resolve_inner(index, &[])?;
         let all: BTreeMap<String, IndexEntry> = all_entries.iter().cloned().collect();
@@ -890,29 +944,40 @@ pub fn build_lock_for(index: &Value, targets: &[String]) -> Result<Value> {
     for id in selected.keys() {
         visit(id, &selected, &mut state, &mut order)?;
     }
-    let resolved: Vec<Value> = entries
+    let resolved: Vec<LockResolved> = entries
         .iter()
-        .map(|(id, entry)| {
-            let mut value = json!({
-                "instance_id": id, "name": entry.name, "description": entry.description,
-                "license": entry.license, "maintainer": entry.maintainer,
-                "codename": entry.codename,
-                "scope": id.split('/').next().filter(|_| id.contains('/')),
-                "source_id": entry.source_id, "version": entry.version, "build_id": entry.build_id,
-                "build_config_hash": entry.build_config_hash,
-                "build_environment_sha256": entry.build_environment_sha256,
-                "arch": entry.arch, "file": entry.file, "sha256": entry.sha256,
-            });
-            if let Some(source) = &entry.source_provenance {
-                value["source_provenance"] = json!(source);
-            }
-            value
+        .map(|(id, entry)| LockResolved {
+            instance_id: id.clone(),
+            name: entry.name.clone(),
+            description: entry.description.clone(),
+            license: entry.license.clone(),
+            maintainer: entry.maintainer.clone(),
+            codename: entry.codename.clone(),
+            scope: id.split('/').next().filter(|_| id.contains('/')).map(str::to_string),
+            source_id: entry.source_id.clone(),
+            version: entry.version.clone(),
+            build_id: entry.build_id.clone(),
+            build_config_hash: entry.build_config_hash.clone(),
+            build_environment_sha256: entry.build_environment_sha256.clone(),
+            arch: entry.arch.clone(),
+            file: entry.file.clone(),
+            sha256: entry.sha256.clone(),
+            source_provenance: entry.source_provenance.clone(),
         })
         .collect();
-    let mut lock = json!({"spec": SPEC_VERSION, "type": "lock", "resolved": resolved, "environment_bindings": bindings, "install_order": order});
+    let mut lock = LockDoc {
+        spec: SPEC_VERSION.to_string(),
+        kind: "lock".to_string(),
+        resolved,
+        environment_bindings: bindings,
+        install_order: order,
+        release: None,
+        policy: None,
+        index_operation: None,
+    };
     if targets.is_empty() {
-        if let Some(release) = index.get("release") {
-            lock["release"] = release.clone();
+        if let Some(release) = &index.release {
+            lock.release = Some(release.clone());
         }
     }
     Ok(lock)
@@ -985,11 +1050,10 @@ fn run_resolve_inner(
     targets: &[String],
     index_pointer: &Path,
 ) -> Result<(std::path::PathBuf, crate::action::Publication)> {
-    let mut index = load_index(source_dir)?;
-    index["__media_root"] = json!(media_root_string(source_dir));
+    let index = load_index(source_dir)?;
     let mut lock = build_lock_for(&index, targets)?;
     if index_pointer.is_file() {
-        lock["index_operation"] = crate::action::pointer_with_recovery(index_pointer)?;
+        lock.index_operation = Some(crate::action::pointer_with_recovery(index_pointer)?);
     }
     let out = out_file
         .map(Path::to_path_buf)
@@ -997,18 +1061,17 @@ fn run_resolve_inner(
     if let Some(parent) = out.parent() {
         std::fs::create_dir_all(parent).map_err(|e| XpkgError::from_io_error("E_RESOLVE_FAILED", "resolve", &e))?;
     }
+    let lock_value = crate::schema::to_value(&lock, "xp_lock.json", crate::schema::lock())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_RESOLVE_FAILED", "resolve", e))?;
     let temp = out.with_extension(format!("json.tmp-{}", crate::action::operation_id()?));
-    std::fs::write(&temp, serde_json::to_string_pretty(&lock).unwrap())
+    std::fs::write(&temp, serde_json::to_string_pretty(&lock_value).unwrap())
         .map_err(|e| XpkgError::from_io_error("E_RESOLVE_FAILED", "resolve", &e))?;
     let publication = crate::action::publish_guard(media_dir, &[(temp, out.clone())])?;
     crate::info!(
         "  已生成: {} ({} 个包实例, {} 个系统绑定)",
         out.display(),
-        lock["resolved"].as_array().unwrap().len(),
-        lock["environment_bindings"].as_array().unwrap().len()
+        lock.resolved.len(),
+        lock.environment_bindings.len()
     );
     Ok((out, publication))
-}
-fn media_root_string(path: &Path) -> String {
-    path.to_string_lossy().to_string()
 }

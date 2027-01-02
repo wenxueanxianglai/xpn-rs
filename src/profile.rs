@@ -150,8 +150,8 @@ fn valid_instance_id(value: &str) -> bool {
 
 impl Profile {
     pub fn builtin() -> Result<Profile> {
-        serde_json::from_str::<Profile>(BUILTIN_PROFILE)
-            .map_err(|error| XpkgError::from_io_error("E_PROFILE_INVALID", "profile", &error))?
+        crate::schema::from_strict_bytes::<Profile>(BUILTIN_PROFILE.as_bytes(), "builtin xprofile", crate::schema::profile())
+            .map_err(|error| XpkgError::new_categorized("E_PROFILE_INVALID", "profile", error))?
             .normalize()
     }
 
@@ -169,11 +169,11 @@ impl Profile {
                 }
                 let value = crate::json_io::read_strict_json(path)
                     .map_err(|e| XpkgError::new_categorized("E_PROFILE_INVALID", "profile", format!("xprofile.json 不是合法 JSON: {}", e)))?;
-                serde_json::from_value(value)
-                    .map_err(|e| XpkgError::io_categorized("E_PROFILE_INVALID", "profile", &e, format!("xprofile.json 字段错误: {}", e)))?
+                crate::schema::from_value(value, "xprofile.json", crate::schema::profile())
+                    .map_err(|e| XpkgError::new_categorized("E_PROFILE_INVALID", "profile", e))?
             }
-            None => serde_json::from_str(BUILTIN_PROFILE)
-                .map_err(|e| XpkgError::io_categorized("E_PROFILE_INVALID", "profile", &e, format!("内置 xprofile 不是合法 JSON: {}", e)))?,
+            None => crate::schema::from_strict_bytes::<Profile>(BUILTIN_PROFILE.as_bytes(), "builtin xprofile", crate::schema::profile())
+                .map_err(|e| XpkgError::new_categorized("E_PROFILE_INVALID", "profile", e))?,
         };
         profile.normalize()
     }

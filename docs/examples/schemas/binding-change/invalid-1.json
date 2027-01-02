@@ -1,0 +1,8 @@
+{
+  "spec": "xpn/4",
+  "type": "binding-change",
+  "old_binding": null,
+  "new_binding": {
+    "environment": "ros-humble"
+  }
+}

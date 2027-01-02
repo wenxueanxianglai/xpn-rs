@@ -1,0 +1,70 @@
+{
+  "spec": "xpn/4",
+  "type": "xpkg",
+  "pkg_type": "executable",
+  "name": "demo-app",
+  "version": "1.2.3",
+  "codename": "dev",
+  "arch": "amd64",
+  "description": "demo application",
+  "license": "proprietary",
+  "maintainer": "xpn developers",
+  "source_provenance": {
+    "type": "git",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "branch": "main",
+    "dirty": false
+  },
+  "build_system": "cmake",
+  "build_id": "release-shared",
+  "build": {
+    "system": "cmake",
+    "build_type": "release",
+    "linkage": "shared",
+    "features": {
+      "ros2": true
+    }
+  },
+  "build_config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "target": {
+    "os": "linux",
+    "os_version": "22.04",
+    "arch": "amd64",
+    "libc": "glibc",
+    "libc_min": "2.35"
+  },
+  "build_tools": {
+    "cmake": {
+      "path": "/usr/bin/cmake",
+      "version": "3.22.1",
+      "arch": "amd64"
+    }
+  },
+  "cmake_args": [
+    "-DBUILD_TESTING=OFF"
+  ],
+  "exclude_paths": [
+    "tests"
+  ],
+  "dependencies": {
+    "libbase": {
+      "range": "^1.0.0",
+      "provider": "system"
+    }
+  },
+  "dependency_scopes": {
+    "libbase": "shared"
+  },
+  "prerequisites": {
+    "libc6": ">=2.35"
+  },
+  "conffiles": [
+    "etc/demo.conf"
+  ],
+  "hooks": {
+    "post_install": "hooks/post_install"
+  },
+  "directories": [
+    "var/lib/demo-app"
+  ]
+}

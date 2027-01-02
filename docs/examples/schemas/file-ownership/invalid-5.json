@@ -1,0 +1,17 @@
+{
+  "spec": "xpn/4",
+  "type": "file-ownership",
+  "paths": {
+    "/opt/demo/bin/demo": {
+      "owners": [
+        "package:demo-app"
+      ],
+      "kind": "file",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "mode": 493,
+      "uid": 0,
+      "gid": 0,
+      "shared": false
+    }
+  }
+}

@@ -10,7 +10,7 @@
           ]
         },
         "build_config": {
-          "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+          "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
           "type": "object"
         },
         "build_config_hash": {
@@ -190,7 +190,7 @@
     },
     "environment_bindings": {
       "items": {
-        "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+        "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
         "type": "object"
       },
       "type": "array"
@@ -213,7 +213,7 @@
       "type": "array"
     },
     "release": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
       "type": "object"
     },
     "revision": {

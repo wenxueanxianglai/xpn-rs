@@ -1,0 +1,156 @@
+{
+  "spec": "xpn/4",
+  "type": "plan",
+  "command": "remove",
+  "plan_id": "01HX0000000000000000000000",
+  "derived_from_created_at": "2026-12-11T00:00:00Z",
+  "tool_version": "4.0.0",
+  "install_root": "/opt/app",
+  "platform": {
+    "arch": "amd64",
+    "os": "linux",
+    "os_version": "22.04",
+    "libc": "glibc",
+    "libc_min": "2.35"
+  },
+  "preconditions": {
+    "state_revision": 0,
+    "state_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "paths": [
+      {
+        "path": "/opt/demo/bin/demo",
+        "kind": "absent",
+        "expected": "missing"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "instance_id": "package:demo-app#release-shared",
+      "description": "Demo application",
+      "license": "Apache-2.0",
+      "maintainer": "XPN Developers",
+      "source_provenance": {
+        "type": "git",
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "branch": "main",
+        "dirty": false
+      },
+      "name": "demo-app",
+      "version": "1.2.3",
+      "codename": "dev",
+      "build_id": "release-shared",
+      "action": "remove",
+      "reason": "explicit",
+      "strategy": "tar",
+      "logical_prefix": "/opt/demo",
+      "physical_prefix": "/opt/demo",
+      "preconditions": {
+        "instance_present": false,
+        "instance_state_sha256": null,
+        "paths": [
+          {
+            "path": "/opt/demo/bin/demo",
+            "kind": "absent",
+            "expected": "missing"
+          }
+        ]
+      },
+      "dependencies": {
+        "package:libbase#release-shared": {
+          "name": "libbase",
+          "range": "^1.0.0"
+        }
+      },
+      "entries": [
+        {
+          "path": "bin/demo",
+          "physical": "/opt/demo/bin/demo",
+          "kind": "file",
+          "mode": 493,
+          "uid": 0,
+          "gid": 0,
+          "sha256_final": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "size_final": 1024,
+          "mtime": 1700000000,
+          "substitute": false
+        }
+      ],
+      "directories": [
+        {
+          "physical": "/opt/demo/var",
+          "mode": 493,
+          "uid": 0,
+          "gid": 0,
+          "empty": true
+        }
+      ],
+      "remove": [],
+      "keep": [],
+      "conffiles": [
+        {
+          "physical": "/opt/demo/etc/demo.conf",
+          "action": "keep"
+        }
+      ],
+      "hooks": [
+        {
+          "instance_id": "package:demo-app#release-shared",
+          "trigger": "post_install",
+          "member": "hooks/post_install",
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "timeout": 60,
+          "failure": "fail",
+          "cwd": "/",
+          "env": {
+            "inherit": true,
+            "set": {
+              "DEMO": "1"
+            }
+          },
+          "purity": "bounded",
+          "outputs": [
+            "/var/lib/demo-app"
+          ],
+          "order": 0,
+          "idempotent": true,
+          "exclusive": true
+        }
+      ]
+    }
+  ],
+  "hooks": [
+    {
+      "instance_id": "package:demo-app#release-shared",
+      "trigger": "post_install",
+      "member": "hooks/post_install",
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "timeout": 60,
+      "failure": "fail",
+      "cwd": "/",
+      "env": {
+        "inherit": true,
+        "set": {
+          "DEMO": "1"
+        }
+      },
+      "purity": "bounded",
+      "outputs": [
+        "/var/lib/demo-app"
+      ],
+      "order": 0,
+      "idempotent": true,
+      "exclusive": true
+    }
+  ],
+  "environment_bindings": {},
+  "notices": [
+    {
+      "level": "info",
+      "code": "unsigned",
+      "message": "media signature not present"
+    }
+  ],
+  "plan_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "target": "package:demo-app#release-shared"
+}

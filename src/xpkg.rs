@@ -1298,23 +1298,30 @@ pub fn read_archive_member(package: &Path, member: &str, max_size: u64) -> Resul
 /// 统一严格读取包内 `.xpn/hashes.json`（拒绝重复字段/超限/非普通归档成员）。
 pub fn read_strict_hashes(package: &Path) -> Result<serde_json::Value> {
     let data = read_archive_member(package, ".xpn/hashes.json", MAX_METADATA_SIZE)?;
-    crate::json_io::parse_strict_json(&data, &format!("包内 .xpn/hashes.json: {}", package.display()))
+    let value = crate::json_io::parse_strict_json(&data, &format!("包内 .xpn/hashes.json: {}", package.display()))
         .map_err(|error| {
             XpkgError::new_categorized(
                 "E_XPKG_INVALID",
                 "invalid_document",
                 format!("包内 .xpn/hashes.json 非法: {}", error),
             )
-        })
+        })?;
+    crate::internal_schema::payload_hashes().validate(&value)
+        .map_err(|error| XpkgError::new_categorized("E_XPKG_INVALID", "invalid_document", format!("包内 .xpn/hashes.json Schema 非法: {error}")))?;
+    Ok(value)
+}
+
+pub fn parse_xpkg_schema_value(value: serde_json::Value, code: &str, category: &str) -> Result<Xpkg> {
+    let xpkg: Xpkg = crate::schema::from_value(value, "xpkg.json", crate::schema::xpkg())
+        .map_err(|message| XpkgError::new_categorized(code, category, message))?;
+    validate_xpkg(&xpkg)?;
+    Ok(xpkg)
 }
 
 pub fn load_xpkg(path: &Path) -> Result<Xpkg> {
     let value = crate::json_io::read_strict_json(path)
         .map_err(|error| XpkgError::new_categorized("E_XPKG_INVALID", "invalid_document", format!("xpkg.json 字段错误: {}", error)))?;
-    let xpkg: Xpkg = serde_json::from_value(value)
-        .map_err(|e| XpkgError::new_categorized("E_XPKG_INVALID", "invalid_document", format!("xpkg.json 字段错误: {}", e)))?;
-    validate_xpkg(&xpkg)?;
-    Ok(xpkg)
+    parse_xpkg_schema_value(value, "E_XPKG_INVALID", "invalid_document")
 }
 pub fn validate_xpkg(x: &Xpkg) -> Result<()> {
     if !spec_supported(&x.spec) {
@@ -1402,7 +1409,7 @@ pub fn validate_xpkg(x: &Xpkg) -> Result<()> {
         }
     }
     if let Some(target) = &x.target {
-        if !["amd64", "arm64", "all"].contains(&target.arch.as_str())
+        if !["amd64", "arm64"].contains(&target.arch.as_str())
             || !["glibc", "musl"].contains(&target.libc.as_str())
             || (!target.cpp_abi.is_empty()
                 && !["cxx11", "cxx98"].contains(&target.cpp_abi.as_str()))

@@ -58,40 +58,31 @@ fn sha256_file_hex(path: &Path) -> Result<String> {
 }
 
 #[derive(Clone)]
-#[allow(dead_code)]
 struct ChainNode {
     id: String,
     seq: u64,
     dir: PathBuf,
     plan_command: String,
-    node_type: String,
     has_effect: bool,
-    effect_kinds: Vec<String>,
-    metadata_only: bool,
     lightweight_noop: bool,
-    is_base: bool,
     is_undo: bool,
-    undo_of: Option<String>,
     completed: Vec<String>,
     plan: Value,
-    result: Value,
-    state_before: State,
     state_after: State,
     /// 该节点在 result.outputs.action_chain 中记录的实际 broken 授权集合。
     authorized_affected: Vec<String>,
+    /// 纯 L2 fold 时 remove 块冻结的确定目标实例集合。
+    frozen_targets: Option<Vec<String>>,
 }
 
 #[derive(Clone)]
 struct PackageMaterial {
     path: PathBuf,
-    sha256: String,
 }
 
 #[derive(Clone)]
-#[allow(dead_code)]
 struct InstallMaterial {
     contract: Contract,
-    contract_sha256: String,
     profile_json: Value,
     lock_json: Value,
     env_json: Option<Value>,
@@ -101,29 +92,23 @@ struct InstallMaterial {
     scope: Option<String>,
 }
 
-#[allow(dead_code)]
 struct RemoveMaterial {
-    plan: Plan,
     targets: BTreeSet<String>,
 }
 
 #[derive(Clone)]
-#[allow(dead_code)]
 struct ContentSpec {
     instance_id: String,
     package_path: PathBuf,
-    package_sha256: String,
     member: String,
     substitute: bool,
     logical_prefix: String,
     physical_prefix: String,
     expected_staged_sha: Option<String>,
     expected_final_sha: Option<String>,
-    mtime: i64,
 }
 
 #[derive(Clone)]
-#[allow(dead_code)]
 struct DesiredObject {
     physical: String,
     kind: String,
@@ -135,11 +120,8 @@ struct DesiredObject {
     mtime: i64,
     target: Option<String>,
     content: Option<ContentSpec>,
-    conffile: bool,
     owner: String,
     relative: String,
-    logical_prefix: String,
-    physical_prefix: String,
 }
 
 #[derive(Clone)]
@@ -169,7 +151,6 @@ struct Desired {
     catalog_touched: bool,
     instances: BTreeMap<String, DesiredInstance>,
 }
-
 
 struct Transition {
     current_state: State,
@@ -294,7 +275,6 @@ fn object_needs_write(path: &Path, object: &DesiredObject) -> Result<bool> {
         },
     })
 }
-
 
 mod chain;
 mod desired;

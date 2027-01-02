@@ -43,7 +43,6 @@ pub const CATALOG: &[ErrorCodeSpec] = &[
     spec("E_ROS_OVERLAY_INVALID", "build_environment", false),
     // State / Ownership / Recovery / Transaction
     spec("E_STATE_FIELD_INVALID", "state", false),
-    spec("E_STATE_FIELD_MISSING", "state", false),
     spec("E_OPERATION_REFERENCE_INVALID", "state", false),
     spec("E_HISTORY_SEQ_INVALID", "history", false),
     spec("E_OWNERSHIP_INDEX_MISSING", "state", false),

@@ -1,0 +1,165 @@
+{
+  "$id": "https://xpn.local/schema/unbundle-media.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "contract": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "created_at": {
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "type": "string"
+    },
+    "deployment_id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "index": {
+      "additionalProperties": false,
+      "properties": {
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "kind": {
+      "const": "dir"
+    },
+    "lock": {
+      "additionalProperties": false,
+      "properties": {
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "packages": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "file": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "instance_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "size": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "instance_id",
+          "file",
+          "sha256",
+          "size"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "profile": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "pattern": "^[a-z0-9][a-z0-9._-]*$",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "signature": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": "object"
+    },
+    "source": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "const": "source/source.xpse"
+        },
+        "kind": {
+          "const": "xpse"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "sha256_file": {
+          "const": "source/source.xpse.sha256"
+        },
+        "signature_file": {
+          "const": "source/source.xpse.sig"
+        }
+      },
+      "required": [
+        "kind",
+        "sha256",
+        "file",
+        "signature_file",
+        "sha256_file"
+      ],
+      "type": "object"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "unbundle-media"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "kind",
+    "created_at",
+    "source",
+    "profile",
+    "lock",
+    "index",
+    "contract",
+    "deployment_id",
+    "packages"
+  ],
+  "title": "unbundled media directory manifest",
+  "type": "object"
+}

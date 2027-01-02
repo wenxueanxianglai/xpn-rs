@@ -7,52 +7,48 @@ use super::chain::*;
 use super::desired::*;
 use super::validate::*;
 
-pub(super) fn build_transition(
-    db: &StateDb,
-    nodes: &[ChainNode],
-    selection: &ChainSelection,
-    allow_breaking: bool,
-) -> Result<Transition> {
-    let target_index = selection
-        .target
-        .ok_or_else(|| unresolved("没有可撤销的成功安装操作".to_string()))?;
-    let target_id = nodes[target_index].id.clone();
-    let current_state = db.load()?;
+/// 基于 L2 栈弹出栈顶块构建 undo Transition（纯 fold，不依赖旧 action_chain）。
+pub(super) fn build_l2_undo_transition(db: &StateDb, allow_breaking: bool) -> Result<Transition> {
     if !db.has_state() {
         return Err(unresolved("没有可撤销的成功安装操作".to_string()));
     }
+    let current_l2 = crate::command_stream::fold_l1_from_disk(db)?;
+    if current_l2.is_empty() {
+        return Err(unresolved("没有可撤销的成功安装操作".to_string()));
+    }
+    let popped = current_l2.last().unwrap().clone();
+    let l2_after = current_l2[..current_l2.len() - 1].to_vec();
+    let target_id = popped.origin_operate_id.clone();
+    let current_state = db.load()?;
+
     let current_started = std::time::Instant::now();
-    let current_desired = recompute_desired_state(db, nodes, &selection.active)?;
+    let current_desired = fold_l2_desired(db, &current_l2, false)?;
     crate::info!("Undo 当前状态重算耗时 {:.3}s", current_started.elapsed().as_secs_f64());
     let desired_started = std::time::Instant::now();
-    let active_chain: Vec<String> = selection
-        .active
+    let active_chain: Vec<String> = current_l2
         .iter()
-        .map(|&idx| nodes[idx].id.clone())
+        .map(|block| block.origin_operate_id.clone())
         .collect();
-    let new_active: Vec<usize> = selection
-        .active
+    let new_active_chain: Vec<String> = l2_after
         .iter()
-        .copied()
-        .filter(|&idx| idx != target_index)
+        .map(|block| block.origin_operate_id.clone())
         .collect();
-    let new_active_chain: Vec<String> = new_active
-        .iter()
-        .map(|&idx| nodes[idx].id.clone())
-        .collect();
-    let desired = recompute_desired(db, nodes, &new_active)?;
+    let desired = fold_l2_desired(db, &l2_after, true)?;
     crate::info!("Undo 目标 Desired 重算耗时 {:.3}s", desired_started.elapsed().as_secs_f64());
     let validation_started = std::time::Instant::now();
     let index = validate_actual_against_chain(db, &current_state, &current_desired)?;
     crate::info!("Undo 实际状态校验耗时 {:.3}s", validation_started.elapsed().as_secs_f64());
     let plan_started = std::time::Instant::now();
-    let active_ids: BTreeSet<String> = selection
-        .active
+    let mut synthetic_nodes = Vec::with_capacity(current_l2.len());
+    for block in &current_l2 {
+        synthetic_nodes.push(ChainNode::from_l2_block(db, block)?);
+    }
+    let active_ids: BTreeSet<String> = synthetic_nodes
         .iter()
-        .map(|&idx| nodes[idx].id.clone())
+        .map(|node| node.id.clone())
         .collect();
     let authorization = authorize_undo(
-        nodes,
+        &synthetic_nodes,
         &active_ids,
         &current_desired,
         &desired,
@@ -80,41 +76,36 @@ pub(super) fn build_transition(
     };
     let mut managed_paths = actual_managed.clone();
     managed_paths.extend(actual_ledger_paths.iter().cloned());
-    let kept_paths: BTreeSet<String> = nodes
-        .iter()
-        .flat_map(|node| {
-            node.result["outputs"]["kept"]
+    let mut kept_paths: BTreeSet<String> = BTreeSet::new();
+    for record in crate::command_stream::load_l1_records(db)? {
+        if record.status != crate::command_stream::CommandStatus::Committed {
+            continue;
+        }
+        let result_path = db
+            .dir
+            .join("operations")
+            .join(&record.operate_id)
+            .join("result.json");
+        if let Ok(result) = read_json(&result_path) {
+            for path in result["outputs"]["kept"]
                 .as_array()
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect::<Vec<_>>()
-        })
-        .collect();
+            {
+                kept_paths.insert(path.to_string());
+            }
+        }
+    }
 
-    // 未记账外部对象占用目标路径或待删除目录含未记账内容 fail-closed。
     let mut external_reused_dirs: Vec<String> = Vec::new();
     let mut validated_dirs: Vec<PathBuf> = Vec::new();
-    let mut lstat_elapsed = std::time::Duration::ZERO;
-    let mut lstat_count = 0u64;
-    let mut external_elapsed = std::time::Duration::ZERO;
-    let mut directory_elapsed = std::time::Duration::ZERO;
-    let mut directory_calls = 0u64;
-    let mut directory_entries = 0u64;
-    let mut object_check_elapsed = std::time::Duration::ZERO;
     for (physical, object) in &desired.objects {
         let path = Path::new(physical);
-        let observation_started = std::time::Instant::now();
         let observed = path_lstat(path);
-        lstat_elapsed += observation_started.elapsed();
-        lstat_count += 1;
         if let Some(meta) = observed {
             if !managed_paths.contains(physical) && !kept_paths.contains(physical) {
                 let is_existing_dir = meta.is_dir() && !meta.file_type().is_symlink();
-                // 目录容器（例如 remove 后保留的实例根/父目录）不是被覆盖对象；
-                // 未记账既有目录仅在其属性已与 Desired 一致（或为实例根 "/"）时
-                // 可复用，否则 fail-closed，避免改写外部目录的 mode/uid/gid。
                 if !(object.kind == "dir"
                     && is_existing_dir
                     && (object.relative == "/" || attrs_match_meta(&meta, object)))
@@ -127,19 +118,13 @@ pub(super) fn build_transition(
                         ),
                     ));
                 }
-                let external_started = std::time::Instant::now();
                 if !crate::ownership::is_external_dir(db, physical)? {
                     external_reused_dirs.push(physical.clone());
                 }
-                external_elapsed += external_started.elapsed();
             }
             if meta.is_dir() && !meta.file_type().is_symlink() && object.kind != "dir" {
-                // 目录将被文件/链接替换：不得包含未记账内容。
                 if !validated_dirs.iter().any(|dir| path.starts_with(dir)) {
-                    let validation_started = std::time::Instant::now();
-                    directory_entries += check_dir_removable(path, physical, &managed_paths, &desired.objects)?;
-                    directory_elapsed += validation_started.elapsed();
-                    directory_calls += 1;
+                    check_dir_removable(path, physical, &managed_paths, &desired.objects)?;
                     validated_dirs.push(path.to_path_buf());
                 }
             }
@@ -151,10 +136,7 @@ pub(super) fn build_transition(
             continue;
         }
         let path = Path::new(physical);
-        let observation_started = std::time::Instant::now();
         let observed = path_lstat(path);
-        lstat_elapsed += observation_started.elapsed();
-        lstat_count += 1;
         let Some(meta) = observed else {
             removals.push(physical.clone());
             continue;
@@ -163,18 +145,11 @@ pub(super) fn build_transition(
             continue;
         }
         if meta.is_dir() && !meta.file_type().is_symlink() {
-            let external_started = std::time::Instant::now();
             if crate::ownership::is_external_dir(db, physical)? {
-                // 标记的外部/未记账既有目录不纳入删除。
-                external_elapsed += external_started.elapsed();
                 continue;
             }
-            external_elapsed += external_started.elapsed();
             if !validated_dirs.iter().any(|dir| path.starts_with(dir)) {
-                let validation_started = std::time::Instant::now();
-                directory_entries += check_dir_removable(path, physical, &managed_paths, &desired.objects)?;
-                directory_elapsed += validation_started.elapsed();
-                directory_calls += 1;
+                check_dir_removable(path, physical, &managed_paths, &desired.objects)?;
                 validated_dirs.push(path.to_path_buf());
             }
         }
@@ -183,27 +158,11 @@ pub(super) fn build_transition(
     let mut writes = Vec::new();
     for (physical, object) in &desired.objects {
         let path = Path::new(physical);
-        let guard_path = guard.check_target(physical)?;
-        let _ = guard_path;
-        let write_started = std::time::Instant::now();
+        guard.check_target(physical)?;
         if object_needs_write(path, object)? {
             writes.push(object.clone());
         }
-        object_check_elapsed += write_started.elapsed();
     }
-
-    crate::info!(
-        "Undo 计划路径观测: lstat={} 次/{:.3}s, external-dirs={:.3}s, 目录校验={} 次/{} 项/{:.3}s, 写入检查={:.3}s",
-        lstat_count,
-        lstat_elapsed.as_secs_f64(),
-        external_elapsed.as_secs_f64(),
-        directory_calls,
-        directory_entries,
-        directory_elapsed.as_secs_f64(),
-        object_check_elapsed.as_secs_f64()
-    );
-    // 受影响实例集合（用于 plan actions 与 prepare/recovery）。
-    let affected_started = std::time::Instant::now();
     let mut affected = BTreeSet::new();
     for id in current_state.packages.keys() {
         if !desired.state.packages.contains_key(id) {
@@ -211,10 +170,9 @@ pub(super) fn build_transition(
         } else {
             let actual_ledger = db.files_db(id)?;
             let desired_ledger = desired.ledgers.get(id);
-            let changed = desired_ledger.is_none_or(|ledger| {
+            if desired_ledger.is_none_or(|ledger| {
                 normalized_ledger(ledger) != normalized_ledger(&actual_ledger)
-            });
-            if changed {
+            }) {
                 affected.insert(id.clone());
             }
         }
@@ -224,7 +182,6 @@ pub(super) fn build_transition(
             affected.insert(id.clone());
         }
     }
-    // 即使实例账本一致，只要其有效 owner 的路径被写入/删除也纳入 affected。
     for object in &writes {
         affected.insert(object.owner.clone());
     }
@@ -233,13 +190,12 @@ pub(super) fn build_transition(
             affected.extend(owners.iter().cloned());
         }
     }
-
-    crate::info!("Undo 受影响实例计算耗时 {:.3}s", affected_started.elapsed().as_secs_f64());
-    let plan_json_started = std::time::Instant::now();
+    let selection = ChainSelection {
+    };
     let plan = build_plan_value(
         db,
-        nodes,
-        selection,
+        &synthetic_nodes,
+        &selection,
         &target_id,
         &active_chain,
         &new_active_chain,
@@ -251,7 +207,6 @@ pub(super) fn build_transition(
         &authorization,
         &ledger_owners,
     )?;
-    crate::info!("Undo Plan JSON 生成耗时 {:.3}s", plan_json_started.elapsed().as_secs_f64());
     crate::info!("Undo 删除/恢复计划构建耗时 {:.3}s", plan_started.elapsed().as_secs_f64());
     Ok(Transition {
         current_state,

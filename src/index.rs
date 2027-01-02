@@ -1,6 +1,6 @@
 use crate::xpkg::{
     build_config_hash, check_container_comment, default_build_id, sha256_bytes, sha256_file,
-    validate_release_component, validate_xpkg, Container, Result, Xpkg, XpkgError, SPEC_VERSION,
+    validate_release_component, Container, Result, Xpkg, XpkgError, SPEC_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct IndexEntry {
     pub name: String,
     pub version: String,
@@ -27,7 +28,7 @@ pub struct IndexEntry {
     pub build_config_hash: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_environment_sha256: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Value::is_null")]
     pub build_config: Value,
     #[serde(default)]
     pub source_id: String,
@@ -43,11 +44,29 @@ pub struct IndexEntry {
     pub hooks: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<crate::xpkg::Target>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub directories: Vec<String>,
     pub pkg_type: String,
     pub file: String,
     pub sha256: String,
     pub size: u64,
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IndexDoc {
+    pub spec: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub sources: Vec<Value>,
+    pub packages: Vec<IndexEntry>,
+    #[serde(default)]
+    pub operation_inputs: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub release: Option<Value>,
+    #[serde(skip)]
+    pub media_root: Option<PathBuf>,
+}
+
 impl IndexEntry {
     pub fn instance_id(&self, scope: Option<&str>) -> String {
         instance_id(scope, "package", &self.name, Some(&self.build_id))
@@ -109,9 +128,7 @@ pub fn read_zxp_xpkg(path: &Path) -> Result<Xpkg> {
         &format!("包内 .xpn/xpkg.json: {}", path.display()),
     )
     .map_err(|error| XpkgError::new_categorized("E_INDEX_INVALID", "index", error.to_string()))?;
-    let xpkg: Xpkg =
-        serde_json::from_value(value).map_err(|e| XpkgError::io_categorized("E_INDEX_INVALID", "index", &e, format!("xpkg 解析失败: {}", e)))?;
-    validate_xpkg(&xpkg)?;
+    let xpkg = crate::xpkg::parse_xpkg_schema_value(value, "E_INDEX_INVALID", "index")?;
     crate::xpkg::validate_xpkg_build_environment(&xpkg)?;
     if xpkg.arch.is_none() {
         return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("打包态 xpkg 缺少 arch: {}", path.display()));
@@ -121,6 +138,12 @@ pub fn read_zxp_xpkg(path: &Path) -> Result<Xpkg> {
 
 fn read_json(path: &Path) -> Result<Value> {
     crate::json_io::read_strict_json_for(path, "E_INDEX_INVALID", "index")
+}
+
+fn read_source_index(path: &Path) -> Result<IndexDoc> {
+    let value = read_json(path)?;
+    crate::schema::from_value(value, "xp_index.json", crate::schema::index())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_INDEX_INVALID", "index", e))
 }
 fn source_id_from_path(path: &Path) -> String {
     path.file_name()
@@ -163,11 +186,44 @@ pub fn read_environments_catalog(root: &Path) -> Result<BTreeMap<String, Value>>
         .map_err(|e| XpkgError::from_io_error("E_INSTALL_FAILED", "install", &e))
 }
 
+pub(crate) fn validate_environment_definition(def: &Value, key: &str) -> Result<()> {
+    if let Some(object) = def.as_object() {
+        if object.get("parent").is_some() || object.get("include").is_some() {
+            return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} 禁止隐式继承", key));
+        }
+    }
+    if let Err(details) = crate::env_schema::validate_definition(def) {
+        return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} 校验失败: {}", key, details));
+    }
+    let probe_empty = def.get("probe").and_then(Value::as_object).is_none_or(|p| p.is_empty());
+    if probe_empty {
+        return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} probe 不能为空", key));
+    }
+    if def.get("version_kind").and_then(Value::as_str) == Some("semver")
+        && def.get("probe").and_then(|probe| probe.get("version_command")).is_none()
+    {
+        return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} semver 缺少 version_command", key));
+    }
+    Ok(())
+}
+
 pub fn validate_catalog(value: &Value, expected_source: Option<&str>) -> Result<()> {
     if !crate::xpkg::spec_supported(value["spec"].as_str().unwrap_or(""))
         || value["type"] != "environments"
     {
         return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", "environment catalog spec/type 不符".to_string());
+    }
+    if let Some(envs) = value.get("environments").and_then(Value::as_object) {
+        for (key, def) in envs {
+            if let Some(object) = def.as_object() {
+                if object.get("parent").is_some() || object.get("include").is_some() {
+                    return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} 禁止隐式继承", key));
+                }
+            }
+        }
+    }
+    if let Err(details) = crate::env_schema::validate_envelope(value) {
+        return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("environment catalog schema 校验失败: {}", details));
     }
     let envs = value["environments"]
         .as_object()
@@ -178,7 +234,7 @@ pub fn validate_catalog(value: &Value, expected_source: Option<&str>) -> Result<
         }
         let name = def["name"]
             .as_str()
-            .ok_or_else(|| XpkgError::new_categorized("E_INDEX_INVALID", "index", format!("环境缺少 name: {}", key)))?;
+            .ok_or_else(|| XpkgError::new_categorized("E_INDEX_INVALID", "index", format!("环境 {} 缺少 name", key)))?;
         let expected = match expected_source {
             Some(source) => format!("{}:{}", source, name),
             None => name.to_string(),
@@ -186,24 +242,13 @@ pub fn validate_catalog(value: &Value, expected_source: Option<&str>) -> Result<
         if key != &expected {
             return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境映射键与 name/source_id 不一致: {}", key));
         }
-        if def["root"].as_str().unwrap_or("").is_empty() {
-            return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} 缺少 root", key));
-        }
-        if !["named", "semver"].contains(&def["version_kind"].as_str().unwrap_or("")) {
-            return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} version_kind 非法", key));
-        }
-        if !def["probe"].is_object() || def["probe"].as_object().unwrap().is_empty() {
-            return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} probe 不能为空", key));
-        }
-        if def.get("parent").is_some() || def.get("include").is_some() {
-            return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} 禁止隐式继承", key));
-        }
         if expected_source.is_some() && def["source_id"].as_str() != expected_source {
             return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} source_id 不一致", key));
         }
     }
     Ok(())
 }
+
 fn canonical_entry(value: &Value) -> Result<String> {
     serde_json::to_string(value).map_err(|e| XpkgError::from_io_error("E_INDEX_INVALID", "index", &e))
 }
@@ -346,26 +391,39 @@ fn generate_catalog(root: &Path, env_dir: Option<&Path>, source_id: &str) -> Res
     }
     let mut environments = serde_json::Map::new();
     if let Some(dir) = env_dir {
+        if !dir.is_dir() {
+            return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("in_env_dir 不是目录: {}", dir.display()));
+        }
+        let mut fragment_paths: Vec<PathBuf> = Vec::new();
         for file in std::fs::read_dir(dir)
             .map_err(|e| XpkgError::from_io_error("E_INDEX_INVALID", "index", &e))?
-            .flatten()
         {
-            if file.path().extension().is_some_and(|e| e == "json") {
-                let def = read_json(&file.path())?;
-                let name = def["name"]
-                    .as_str()
-                    .ok_or_else(|| XpkgError::new_categorized("E_INDEX_INVALID", "index", "环境缺少 name".to_string()))?
-                    .to_string();
-                let mut def = def;
-                if def.get("root").is_none() {
-                    def["root"] = json!("/");
-                }
-                if def["probe"].as_object().is_none_or(|p| p.is_empty()) {
-                    def["probe"] = json!({"files": ["/"]});
-                }
-                if environments.insert(name.clone(), def).is_some() {
-                    return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境目录包含重名定义: {}", name));
-                }
+            let entry = file.map_err(|e| XpkgError::from_io_error("E_INDEX_INVALID", "index", &e))?;
+            let path = entry.path();
+            if path.is_file() && path.extension().is_some_and(|ext| ext == "json") {
+                fragment_paths.push(path);
+            }
+        }
+        fragment_paths.sort();
+        for path in fragment_paths {
+            let raw_def = read_json(&path)?;
+            let name_hint = raw_def
+                .as_object()
+                .and_then(|obj| obj.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or("<missing-name>");
+            let label = format!("{} ({})", name_hint, path.display());
+            if !raw_def.is_object() {
+                return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境 {} 必须是 JSON 对象", label));
+            }
+            let mut def = raw_def;
+            if def.get("root").is_none() {
+                def["root"] = json!("/");
+            }
+            validate_environment_definition(&def, &label)?;
+            let name = def["name"].as_str().unwrap().to_string();
+            if environments.insert(name.clone(), def).is_some() {
+                return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境目录包含重名定义: {}", name));
             }
         }
     }
@@ -408,6 +466,7 @@ fn make_entry(package: &Path, source_id: &str) -> Result<IndexEntry> {
         dependency_scopes: xpkg.dependency_scopes,
         prerequisites: xpkg.prerequisites,
         conffiles: xpkg.conffiles,
+        directories: xpkg.directories,
         hooks: xpkg.hooks,
         target: xpkg.target,
         pkg_type: xpkg.pkg_type,
@@ -458,8 +517,8 @@ pub fn run_index(opts: &IndexOptions) -> Result<PathBuf> {
     } else {
         let mut inputs = Vec::new();
         for source in opts.sources {
-            let index = read_json(&source.join("xp_index.json"))?;
-            for input in index["operation_inputs"].as_array().into_iter().flatten() {
+            let index = read_source_index(&source.join("xp_index.json"))?;
+            for input in &index.operation_inputs {
                 crate::action::validate_pointer_value(input)?;
                 if !inputs
                     .iter()
@@ -576,10 +635,8 @@ fn run_index_inner(opts: &IndexOptions) -> Result<(PathBuf, crate::action::Publi
     } else {
         let mut seen_sources = BTreeSet::new();
         for source_root in opts.sources {
-            let index = read_json(&source_root.join("xp_index.json"))?;
-            let source_list = index["sources"]
-                .as_array()
-                .ok_or_else(|| XpkgError::new_categorized("E_INDEX_INVALID", "index", "来源缺少 sources".to_string()))?;
+            let index = read_source_index(&source_root.join("xp_index.json"))?;
+            let source_list = &index.sources;
             if source_list.len() != 1 {
                 return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!(
                     "合并来源必须是单仓库 index: {}",
@@ -601,9 +658,7 @@ fn run_index_inner(opts: &IndexOptions) -> Result<(PathBuf, crate::action::Publi
             }
             let catalog = generate_catalog(source_root, None, id)?;
             qualify_catalog(&catalog, id)?;
-            for entry in serde_json::from_value::<Vec<IndexEntry>>(index["packages"].clone())
-                .map_err(|e| XpkgError::from_io_error("E_INDEX_INVALID", "index", &e))?
-            {
+            for entry in index.packages.clone() {
                 let package = source_package_path(source_root, &entry, &index)?;
                 if sha256_file(&package)? != entry.sha256 {
                     return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("来源包摘要不符: {}", package.display()));
@@ -612,13 +667,11 @@ fn run_index_inner(opts: &IndexOptions) -> Result<(PathBuf, crate::action::Publi
         }
         let source_id_re = regex::Regex::new(r"^[a-z0-9][a-z0-9._-]*$").unwrap();
         for source_root in opts.sources {
-            let index = read_json(&source_root.join("xp_index.json"))?;
-            if !crate::xpkg::spec_supported(index["spec"].as_str().unwrap_or("")) {
+            let index = read_source_index(&source_root.join("xp_index.json"))?;
+            if !crate::xpkg::spec_supported(&index.spec) {
                 return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("来源不是 xpn/4: {}", source_root.display()));
             }
-            let source_list = index["sources"]
-                .as_array()
-                .ok_or_else(|| XpkgError::new_categorized("E_INDEX_INVALID", "index", format!("来源缺少 sources: {}", source_root.display())))?;
+            let source_list = &index.sources;
             if source_list.len() != 1 {
                 return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!(
                     "合并来源必须是单仓库 index: {}",
@@ -638,9 +691,7 @@ fn run_index_inner(opts: &IndexOptions) -> Result<(PathBuf, crate::action::Publi
             {
                 return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("环境目录摘要不符: {}", id));
             }
-            for entry in serde_json::from_value::<Vec<IndexEntry>>(index["packages"].clone())
-                .map_err(|e| XpkgError::from_io_error("E_INDEX_INVALID", "index", &e))?
-            {
+            for entry in index.packages.clone() {
                 if entry.source_id != id || !entry.file.starts_with(&format!("sources/{}/", id)) {
                     return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("候选 source/file 不一致: {}", entry.name));
                 }
@@ -676,8 +727,8 @@ fn run_index_inner(opts: &IndexOptions) -> Result<(PathBuf, crate::action::Publi
     } else {
         let mut inputs = Vec::new();
         for source in opts.sources {
-            let index = read_json(&source.join("xp_index.json"))?;
-            for input in index["operation_inputs"].as_array().into_iter().flatten() {
+            let index = read_source_index(&source.join("xp_index.json"))?;
+            for input in &index.operation_inputs {
                 crate::action::validate_pointer_value(input)?;
                 if !inputs
                     .iter()
@@ -689,9 +740,17 @@ fn run_index_inner(opts: &IndexOptions) -> Result<(PathBuf, crate::action::Publi
         }
         inputs
     };
-    let mut index = json!({"spec": SPEC_VERSION, "type": "index", "sources": sources, "packages": entries, "operation_inputs": operation_inputs});
+    let mut index = IndexDoc {
+        spec: SPEC_VERSION.to_string(),
+        kind: "index".to_string(),
+        sources: sources.clone(),
+        packages: entries.clone(),
+        operation_inputs,
+        release: None,
+        media_root: None,
+    };
     if !opts.no_release {
-        index["release"] = if let Some((name, version, codename)) = &opts.release {
+        index.release = Some(if let Some((name, version, codename)) = &opts.release {
             json!({"name": name, "version": version, "codename": codename})
         } else {
             let mut roots: BTreeSet<&str> = entries.iter().map(|e| e.name.as_str()).collect();
@@ -731,9 +790,9 @@ fn run_index_inner(opts: &IndexOptions) -> Result<(PathBuf, crate::action::Publi
                 "dev"
             };
             json!({"name": media_root.file_name().unwrap_or_default().to_string_lossy(), "version": version, "codename": codename})
-        };
+        });
     }
-    if let Some(release) = index.get("release") {
+    if let Some(release) = &index.release {
         for field in ["name", "codename"] {
             validate_release_component(field, release[field].as_str().unwrap_or_default())?;
         }
@@ -745,6 +804,8 @@ fn run_index_inner(opts: &IndexOptions) -> Result<(PathBuf, crate::action::Publi
         let singleton = json!({"spec": SPEC_VERSION, "type": "environments", "environments": {key: definition}});
         validate_catalog(&singleton, Some(source_id))?;
     }
+    crate::env_schema::validate_envelope(&merged)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_INDEX_INVALID", "index", format!("environments envelope 非法: {}", e)))?;
     let environment_temp = archive_stage.path().join("environments.json");
     std::fs::write(
         &environment_temp,
@@ -752,10 +813,12 @@ fn run_index_inner(opts: &IndexOptions) -> Result<(PathBuf, crate::action::Publi
     )
     .map_err(|e| XpkgError::from_io_error("E_INDEX_INVALID", "index", &e))?;
     if opts.sources.is_empty() {
-        index["sources"][0]["environments_sha256"] = json!(sha256_file(&environment_temp)?);
+        index.sources[0]["environments_sha256"] = json!(sha256_file(&environment_temp)?);
     }
+    let index_value = crate::schema::to_value(&index, "xp_index.json", crate::schema::index())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_INDEX_INVALID", "index", e))?;
     let index_temp = archive_stage.path().join("xp_index.json");
-    std::fs::write(&index_temp, serde_json::to_string_pretty(&index).unwrap())
+    std::fs::write(&index_temp, serde_json::to_string_pretty(&index_value).unwrap())
         .map_err(|e| XpkgError::from_io_error("E_INDEX_INVALID", "index", &e))?;
     publications.push((environment_temp, media_root.join("environments.json")));
     publications.push((index_temp, out.clone()));
@@ -772,7 +835,7 @@ fn run_index_inner(opts: &IndexOptions) -> Result<(PathBuf, crate::action::Publi
 pub fn source_package_path(
     media_root: &Path,
     entry: &IndexEntry,
-    index: &Value,
+    index: &IndexDoc,
 ) -> Result<PathBuf> {
     crate::xpkg::validate_relative_path(&entry.file)?;
     let parts: Vec<&str> = entry.file.split('/').collect();
@@ -787,9 +850,7 @@ pub fn source_package_path(
     if bundled.is_file() {
         return Ok(bundled);
     }
-    let sources = index["sources"]
-        .as_array()
-        .ok_or_else(|| XpkgError::new_categorized("E_INDEX_INVALID", "index", "index 缺少 sources".to_string()))?;
+    let sources = &index.sources;
     let source = sources
         .iter()
         .find(|source| source["id"] == source_id)
@@ -806,4 +867,184 @@ pub fn source_package_path(
         return crate::xpkg::err_categorized("E_INDEX_INVALID", "index", format!("介质缺包: {}", path.display()));
     }
     Ok(path)
+}
+
+
+#[cfg(test)]
+mod env_validation_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn fragment() -> Value {
+        json!({
+            "name": "demo-env",
+            "version_kind": "named",
+            "probe": {"files": ["include/demo.h"]}
+        })
+    }
+
+    fn run_fragment_dir(defs: &[(&str, Value)]) -> Result<Value> {
+        let work = tempfile::tempdir().unwrap();
+        let root = work.path().join("media");
+        let frags = work.path().join("fragments");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&frags).unwrap();
+        for (name, value) in defs {
+            std::fs::write(frags.join(name), serde_json::to_vec_pretty(value).unwrap()).unwrap();
+        }
+        generate_catalog(&root, Some(&frags), "src")
+    }
+
+    #[test]
+    fn fragment_defaults_root_and_accepts_optional_envelope_fields() {
+        let mut f = fragment();
+        f["spec"] = json!("xpn/4");
+        f["type"] = json!("environment");
+        let catalog = run_fragment_dir(&[("demo.json", f)]).unwrap();
+        assert_eq!(catalog["environments"]["demo-env"]["root"], "/");
+        assert_eq!(catalog["environments"]["demo-env"]["probe"]["files"][0], "include/demo.h");
+    }
+
+    #[test]
+    fn fragment_rejects_missing_or_empty_probe_without_fake_default() {
+        for p in [Value::Null, json!({})] {
+            let mut f = fragment();
+            if p.is_null() {
+                f.as_object_mut().unwrap().remove("probe");
+            } else {
+                f["probe"] = p;
+            }
+            let err = run_fragment_dir(&[("bad.json", f)]).unwrap_err();
+            assert_eq!(err.code, "E_INDEX_INVALID");
+            assert!(err.message.contains("probe"), "{}", err.message);
+        }
+    }
+
+    #[test]
+    fn fragment_rejects_non_object_and_empty_name_and_relative_root() {
+        for bad in [json!([1, 2]), json!("str"), {
+            let mut f = fragment();
+            f["name"] = json!("");
+            f
+        }, {
+            let mut f = fragment();
+            f["root"] = json!("opt/relative");
+            f
+        }] {
+            let err = run_fragment_dir(&[("bad.json", bad)]).unwrap_err();
+            assert_eq!(err.code, "E_INDEX_INVALID");
+        }
+    }
+
+    #[test]
+    fn fragment_rejects_unknown_fields_and_bad_constants() {
+        let mut unknown = fragment();
+        unknown["rrot"] = json!("/tmp");
+        unknown["parent"] = json!("base");
+        let err = run_fragment_dir(&[("bad.json", unknown)]).unwrap_err();
+        assert!(err.message.contains("禁止隐式继承"), "{}", err.message);
+
+        let mut typo = fragment();
+        typo["include_drirs"] = json!(["include"]);
+        let err = run_fragment_dir(&[("typo.json", typo)]).unwrap_err();
+        assert!(err.message.contains("typo.json") && err.message.contains("校验"), "{}", err.message);
+
+        let mut bad_provider = fragment();
+        bad_provider["provider"] = json!("custom");
+        assert!(run_fragment_dir(&[("p.json", bad_provider)]).is_err());
+
+        let mut bad_type = fragment();
+        bad_type["type"] = json!("environments");
+        assert!(run_fragment_dir(&[("t.json", bad_type)]).is_err());
+
+        let mut bad_spec = fragment();
+        bad_spec["spec"] = json!("xpn/3");
+        assert!(run_fragment_dir(&[("s.json", bad_spec)]).is_err());
+    }
+
+    #[test]
+    fn fragment_rejects_bad_probe_shapes_and_runtime_field_types() {
+        for bad_probe in [
+            json!({"files": [42]}),
+            json!({"files": "not-array"}),
+            json!({"files": [""]}),
+            json!({"bogus_probe": ["/tmp"]}),
+            json!({"version_command": ""}),
+            json!({"header_symbols": {"file": "a.h"}}),
+            json!({"header_symbols": {"file": "a.h", "symbols": [1]}}),
+        ] {
+            let mut f = fragment();
+            f["probe"] = bad_probe;
+            assert!(run_fragment_dir(&[("probe.json", f)]).is_err());
+        }
+
+        let mut bad_dirs = fragment();
+        bad_dirs["include_dirs"] = json!("include");
+        assert!(run_fragment_dir(&[("d.json", bad_dirs)]).is_err());
+
+        let mut bad_hint = fragment();
+        bad_hint["install_hint"] = json!(123);
+        assert!(run_fragment_dir(&[("h.json", bad_hint)]).is_err());
+
+        let mut good_extra = fragment();
+        good_extra["install_hint"] = json!("install demo");
+        good_extra["include_dirs"] = json!(["include"]);
+        good_extra["library_dirs"] = json!(["lib"]);
+        assert!(run_fragment_dir(&[("ok.json", good_extra)]).is_ok());
+    }
+
+    #[test]
+    fn fragment_semver_requires_version_command_and_valid_roots() {
+        let mut semver_missing = fragment();
+        semver_missing["version_kind"] = json!("semver");
+        assert!(run_fragment_dir(&[("s.json", semver_missing.clone())]).is_err());
+
+        let mut semver_ok = semver_missing;
+        semver_ok["probe"]["version_command"] = json!("printf 1.2.3");
+        semver_ok["build_root"] = json!("/opt/build");
+        semver_ok["target_root"] = json!("/opt/target");
+        assert!(run_fragment_dir(&[("s.json", semver_ok.clone())]).is_ok());
+
+        let mut bad_build_root = semver_ok;
+        bad_build_root["build_root"] = json!("relative/build");
+        assert!(run_fragment_dir(&[("s.json", bad_build_root)]).is_err());
+    }
+
+    #[test]
+    fn catalog_rejects_extra_top_level_and_qualified_keys_still_work() {
+        let extra = json!({
+            "spec": "xpn/4",
+            "type": "environments",
+            "environments": {},
+            "extra": true
+        });
+        assert!(validate_catalog(&extra, None).is_err());
+
+        let qualified = json!({
+            "spec": "xpn/4",
+            "type": "environments",
+            "environments": {
+                "repo:demo-env": {
+                    "name": "demo-env",
+                    "source_id": "repo",
+                    "root": "/tmp",
+                    "version_kind": "named",
+                    "probe": {"files": ["/tmp"]}
+                }
+            }
+        });
+        assert!(validate_catalog(&qualified, Some("repo")).is_ok());
+        assert!(validate_catalog(&qualified, None).is_err());
+    }
+
+    #[test]
+    fn new_validation_messages_have_english_translations() {
+        let err = run_fragment_dir(&[("bad.json", {
+            let mut f = fragment();
+            f["probe"] = json!({"files": [42]});
+            f
+        })]).unwrap_err();
+        let en = crate::i18n::localize_english(&err.message);
+        assert!(!en.is_empty() && en != err.message, "missing i18n entry for: {}", err.message);
+    }
 }

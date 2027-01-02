@@ -131,14 +131,18 @@ fn collect_payload_dir(dir: &Path) -> Result<CollectedPayload> {
     Ok((files, links, dir.to_path_buf()))
 }
 
+fn concrete_pack_arch(raw: &str) -> Result<String> {
+    let arch = if raw.is_empty() { host_arch() } else { raw.to_string() };
+    if !["amd64", "arm64"].contains(&arch.as_str()) {
+        return crate::xpkg::err_categorized("E_PACK_FAILED", "pack", format!("目标架构仅支持 amd64/arm64: {}", arch));
+    }
+    Ok(arch)
+}
+
 pub fn run_pack(opts: &PackOptions) -> Result<PathBuf> {
     let xpkg = load_xpkg(&opts.source.join("xpkg.json"))?;
     let build_id = crate::xpkg::default_build_id(&xpkg);
-    let arch = if opts.arch.is_empty() {
-        host_arch()
-    } else {
-        opts.arch.to_string()
-    };
+    let arch = concrete_pack_arch(opts.arch)?;
     let action_scope = opts
         .source
         .join("xpn_out/build")
@@ -374,11 +378,7 @@ fn run_pack_inner(opts: &PackOptions) -> Result<(PathBuf, crate::action::Publica
             return crate::xpkg::err_categorized("E_PACK_FAILED", "pack", format!("hooks 声明的脚本不存在: {}", member));
         }
     }
-    let arch = if opts.arch.is_empty() {
-        host_arch()
-    } else {
-        opts.arch.to_string()
-    };
+    let arch = concrete_pack_arch(opts.arch)?;
     xpkg.arch = Some(arch.clone());
     xpkg.build_id = Some(crate::xpkg::default_build_id(&xpkg));
     xpkg.build_config_hash = Some(crate::xpkg::build_config_hash(&xpkg));
@@ -485,16 +485,14 @@ fn run_pack_inner(opts: &PackOptions) -> Result<(PathBuf, crate::action::Publica
         _ => {}
     }
 
-    // 具体架构包中所有 ELF 必须可安全解析且架构一致；非 ELF 脚本/资源允许。
-    if arch != "all" {
-        for (rel, path) in &file_list {
-            if let Some(actual) = inspect_elf_arch(path)? {
-                if actual != arch {
-                    return crate::xpkg::err_categorized("E_PACK_FAILED", "pack", format!(
-                        "ELF 架构与声明不符: {} 声明 {} 实际 {}",
-                        rel, arch, actual
-                    ));
-                }
+    // 所有包中 ELF 必须可安全解析且与声明架构一致；非 ELF 脚本/资源允许。
+    for (rel, path) in &file_list {
+        if let Some(actual) = inspect_elf_arch(path)? {
+            if actual != arch {
+                return crate::xpkg::err_categorized("E_PACK_FAILED", "pack", format!(
+                    "ELF 架构与声明不符: {} 声明 {} 实际 {}",
+                    rel, arch, actual
+                ));
             }
         }
     }
@@ -596,6 +594,11 @@ fn write_zxp(
         .compression_method(zip::CompressionMethod::Deflated)
         .last_modified_time(zip::DateTime::default());
 
+    let meta_value = serde_json::to_value(xpkg)
+        .map_err(|e| XpkgError::from_io_error("E_PACK_FAILED", "pack", &e))?;
+    crate::schema::xpkg()
+        .validate(&meta_value)
+        .map_err(|e| XpkgError::new_categorized("E_PACK_FAILED", "pack", format!("xpkg.json Schema 校验失败: {e}")))?;
     // .xpn/xpkg.json 必须是第一个成员
     let meta = serde_json::to_string_pretty(xpkg).unwrap() + "\n";
     zip.start_file(".xpn/xpkg.json", options.unix_permissions(0o644))
@@ -603,6 +606,11 @@ fn write_zxp(
     zip.write_all(meta.as_bytes())
         .map_err(|e| XpkgError::from_io_error("E_PACK_FAILED", "pack", &e))?;
 
+    let hashes_value = serde_json::to_value(hashes)
+        .map_err(|e| XpkgError::from_io_error("E_PACK_FAILED", "pack", &e))?;
+    crate::internal_schema::payload_hashes()
+        .validate(&hashes_value)
+        .map_err(|e| XpkgError::new_categorized("E_PACK_FAILED", "pack", format!("hashes.json Schema 校验失败: {e}")))?;
     let hashes_text = serde_json::to_string_pretty(hashes).unwrap() + "\n";
     zip.start_file(".xpn/hashes.json", options.unix_permissions(0o644))
         .map_err(|e| XpkgError::from_io_error("E_PACK_FAILED", "pack", &e))?;

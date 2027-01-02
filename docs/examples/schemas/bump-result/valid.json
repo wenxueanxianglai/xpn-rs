@@ -1,0 +1,8 @@
+{
+  "spec": "xpn/4",
+  "type": "bump-result",
+  "status": "success",
+  "outputs": {
+    "version": "1.2.4"
+  }
+}

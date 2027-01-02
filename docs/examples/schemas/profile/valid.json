@@ -1,0 +1,42 @@
+{
+  "spec": "xpn/4",
+  "type": "profile",
+  "name": "app",
+  "rootdir": "/opt/app",
+  "default_strategy": "tar",
+  "prefix_map": {
+    "executable": "{rootdir}/bin",
+    "shared_library": "{rootdir}/lib"
+  },
+  "package_prefix_map": {
+    "demo-app": "{rootdir}/apps/demo"
+  },
+  "instance_prefix_map": {
+    "package:demo-app#release-shared": "{rootdir}/apps/demo"
+  },
+  "hooks": {
+    "timeout_seconds": 60
+  },
+  "default_owner": {
+    "uid": 0,
+    "gid": 0
+  },
+  "permissions": [
+    {
+      "match": {
+        "pkg_type": "executable"
+      },
+      "mode": "0755",
+      "uid": 0,
+      "gid": 0,
+      "recursive": true,
+      "allow_special_bits": false
+    },
+    {
+      "match": {
+        "path": "bin/tool"
+      },
+      "mode": "0755"
+    }
+  ]
+}

@@ -18,6 +18,22 @@ pub(crate) fn set_test_fail_commit_meta(value: bool) {
     TEST_FAIL_COMMIT_META.with(|flag| flag.set(value));
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_SKIP_RETIRE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub(crate) fn skip_retire_for_test() -> bool {
+    #[cfg(test)]
+    {
+        TEST_SKIP_RETIRE.with(|flag| flag.get())
+    }
+    #[cfg(not(test))]
+    {
+        false
+    }
+}
+
 /// 持锁恢复编排从 state 移入 transaction（保留缺失/损坏精确错误与恢复顺序）。
 pub fn lock_recover(db: &StateDb) -> Result<(crate::state::StateLock, bool)> {
     let lock = db.lock()?;
@@ -38,18 +54,6 @@ fn operation_sequence(dir: &Path) -> Option<u64> {
     }
     let operation = crate::action::read_json(&dir.join("operation.json")).ok()?;
     operation["history_seq"].as_u64()
-}
-
-fn lightweight_noop(dir: &Path) -> bool {
-    if crate::action::read_json(&dir.join("operation.json"))
-        .ok()
-        .is_some_and(|operation| operation["kind"].as_str() == Some("noop"))
-    {
-        return true;
-    }
-    crate::action::read_json(&dir.join("result.json"))
-        .ok()
-        .is_some_and(|result| result["outputs"]["action_chain"]["lightweight_noop"].as_bool() == Some(true))
 }
 
 fn new_operation_id(db: &StateDb, sync: &mut crate::atomic_fs::DirectorySync) -> Result<(String, u64)> {
@@ -99,14 +103,21 @@ fn write_operation_status(
     sync: &mut crate::atomic_fs::DirectorySync,
 ) -> Result<()> {
     let path = dir.join("operation.json");
-    let mut value: Value = if path.is_file() {
+    let had_file = path.is_file();
+    let mut value: Value = if had_file {
         read_json_file(&path)?
     } else {
         json!({})
     };
     value["operate_id"] = json!(dir.file_name().unwrap().to_string_lossy());
     value["status"] = json!(status);
+    let value = if had_file { validate_operation_value(value)? } else { value };
     crate::action::write_json_atomic_with_sync(&path, &value, Some(sync))
+}
+
+fn validate_operation_value(value: Value) -> Result<Value> {
+    crate::schema::validate_value(value, "operation.json", crate::schema::operation())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))
 }
 
 fn write_operation_stage(
@@ -117,6 +128,7 @@ fn write_operation_stage(
     let path = dir.join("operation.json");
     let mut value = read_json_file(&path)?;
     value["stage"] = json!(stage);
+    let value = validate_operation_value(value)?;
     crate::action::write_json_atomic_with_sync(&path, &value, Some(sync))
 }
 
@@ -163,6 +175,8 @@ fn write_operation_result(
     if outputs.get("external_effects").is_some_and(|value| !value.is_null()) {
         result["external_effects"] = outputs["external_effects"].clone();
     }
+    let result = crate::schema::validate_value(result, "result.json", crate::schema::operation_result())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?;
     crate::action::write_json_atomic_with_sync(&dir.join("result.json"), &result, Some(sync))
 }
 
@@ -188,14 +202,20 @@ pub fn record_failure(db: &StateDb, error: &XpkgError) -> Result<()> {
                 json!({})
             };
             let transaction_status = transaction["status"].as_str().unwrap_or("");
-            if transaction_status == "committed" {
+            let l1 = crate::command_stream::load_l1_record(&dir)?;
+            if l1.as_ref().is_some_and(|record| {
+                record.status == crate::command_stream::CommandStatus::Committed
+            }) || (l1.is_none() && transaction_status == "committed")
+            {
                 // committed 是唯一提交判定：提交后的失败不得把 operation 改写为 failed。
                 return Ok(());
             }
             let recovered = transaction_status == "recovered";
-            let stage = operation["stage"].as_str().unwrap_or("unknown").to_string();
+            let stage = operation["stage"].as_str().unwrap_or("execute").to_string();
             let status = if recovered { "recovered" } else { "failed" };
             operation["status"] = json!(status);
+            crate::schema::operation().validate(&operation)
+                .map_err(|e| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", format!("operation.json Schema 校验失败: {e}")))?;
             crate::action::write_json_atomic_with_sync(&path, &operation, Some(&mut sync))?;
             let mut outputs = operation_outputs(&dir);
             if let Ok(attempts) = read_json_file(&db.dir.join("failure-attempts.json")) {
@@ -210,7 +230,20 @@ pub fn record_failure(db: &StateDb, error: &XpkgError) -> Result<()> {
                 crate::action::structured_error_from(error),
                 if recovered { "completed" } else { "not_needed" },
                 &mut sync,
-            )
+            )?;
+            if recovered
+                && l1.as_ref().is_some_and(|record| {
+                    record.status == crate::command_stream::CommandStatus::Running
+                })
+            {
+                // 仅当事务回滚已完成（transaction.json=recovered）才把 L1 标终态；
+                // 回滚本身失败时保持 running，让下一次恢复器按 L1 权威重试。
+                crate::command_stream::mark_l1_failed_or_recovered(
+                    &dir,
+                    crate::command_stream::CommandStatus::Recovered,
+                )?;
+            }
+            Ok(())
         })();
         // 即使写入中途失败，也尽力同步已入批次的目录，避免静默丢弃待同步项。
         let sync_result = sync.sync_all();
@@ -447,6 +480,8 @@ fn load_recovery_options(dir: &Path) -> Result<Option<RecoveryOptions>> {
             path.display()
         )));
     }
+    crate::internal_schema::recovery_options().validate(&value)
+        .map_err(|e| recovery_options_error(format!("恢复选项 Schema 校验失败: {e}")))?;
     let mut typed = value.clone();
     if let Some(object) = typed.as_object_mut() {
         object.remove("spec");
@@ -496,7 +531,9 @@ pub struct Transaction {
     extra_outputs: Option<Value>,
     sync: crate::atomic_fs::DirectorySync,
     started: std::time::Instant,
-    forward_undo: bool,
+    l2_effect: crate::command_stream::EffectKind,
+    l2_block: Option<crate::command_stream::L2Block>,
+    l2_blocks_after: Option<Vec<crate::command_stream::L2Block>>,
 }
 
 fn save_catalog_snapshot(
@@ -582,6 +619,7 @@ fn package_work_dir(
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct OverwriteRecord {
     path: PathBuf,
     kind: String,
@@ -617,8 +655,8 @@ fn load_overwrite_records(dir: &Path) -> Result<Vec<OverwriteRecord>> {
         return Ok(Vec::new());
     }
     let value = read_json_file(&path)?;
-    serde_json::from_value(value)
-        .map_err(|error| XpkgError::io_categorized("E_TRANSACTION_FAILED", "transaction", &error, format!("覆盖恢复记录损坏 {}: {}", path.display(), error)))
+    crate::schema::from_value(value, "overwrites.json", crate::internal_schema::overwrites())
+        .map_err(|error| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", format!("覆盖恢复记录损坏 {}: {}", path.display(), error)))
 }
 
 fn save_overwrite_records(
@@ -628,6 +666,8 @@ fn save_overwrite_records(
 ) -> Result<()> {
     let value = serde_json::to_value(records)
         .map_err(|error| XpkgError::io_categorized("E_TRANSACTION_FAILED", "transaction", &error, format!("覆盖恢复记录序列化失败: {}", error)))?;
+    crate::internal_schema::overwrites().validate(&value)
+        .map_err(|e| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", format!("overwrites.json Schema 校验失败: {e}")))?;
     crate::action::write_json_atomic_with_sync(&overwrite_records_path(dir), &value, Some(sync))
 }
 
@@ -747,6 +787,10 @@ impl Transaction {
             .unwrap_or("")
     }
 
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     fn write_json(&mut self, path: &Path, value: &Value) -> Result<()> {
         crate::action::write_json_atomic_with_sync(path, value, Some(&mut self.sync))
     }
@@ -833,7 +877,7 @@ impl Transaction {
         operation["signature"] = signature.clone();
         operation["media_sha256"] = signature["media_sha256"].clone();
         operation["deployment_id"] = signature["deployment_id"].clone();
-        self.write_json(&path, &operation)?;
+        self.write_json(&path, &validate_operation_value(operation)?)?;
         self.sync_all()
     }
 
@@ -857,7 +901,7 @@ impl Transaction {
             );
         }
         operation["signature"] = signature;
-        self.write_json(&path, &operation)?;
+        self.write_json(&path, &validate_operation_value(operation)?)?;
         self.sync_all()
     }
 
@@ -872,8 +916,13 @@ impl Transaction {
         let path = tx.dir.join("operation.json");
         let mut operation = read_json_file(&path)?;
         operation["kind"] = json!(kind);
-        tx.write_json(&path, &operation)?;
+        tx.write_json(&path, &validate_operation_value(operation)?)?;
         tx.sync_all()?;
+        let command = json!({
+            "name": kind,
+            "operate_id": tx.id(),
+        });
+        crate::command_stream::update_running_l1_command(&tx.dir, &command)?;
         Ok(tx)
     }
 
@@ -889,49 +938,66 @@ impl Transaction {
         save_revision_snapshot(&dir, db, &mut sync)?;
         crate::ownership::snapshot_index(&dir, db, &mut sync)?;
         if !dir.join("operation.json").is_file() {
+            let initial_operation = validate_operation_value(json!({
+                "spec": crate::xpkg::SPEC_VERSION,
+                "type": "operation",
+                "operate_id": id,
+                "history_seq": history_seq,
+                "kind": "operation",
+                "status": "running",
+                "stage": "execute",
+                "pid": std::process::id(),
+            }))?;
             crate::action::write_json_atomic_with_sync(
                 &dir.join("operation.json"),
-                &json!({
-                    "spec": crate::xpkg::SPEC_VERSION,
-                    "type": "operation",
-                    "operate_id": id,
-                    "history_seq": history_seq,
-                    "kind": "operation",
-                    "status": "running",
-                    "stage": "execute",
-                    "pid": std::process::id(),
-                }),
+                &initial_operation,
                 Some(&mut sync),
             )?;
         } else {
             write_operation_stage(&dir, "execute", &mut sync)?;
         }
-        let mut before_value = if db.has_state() {
-            serde_json::to_value(state).unwrap()
+        let before_value = if db.has_state() {
+            crate::action::read_json(&db.state_file())?
         } else {
             db.empty_state_value()
         };
-        before_value["spec"] = json!(crate::xpkg::SPEC_VERSION);
-        before_value["type"] = json!("installed-state");
-        before_value["pending_operations"] = json!([]);
-        if before_value["root"].is_null() {
-            before_value["root"] = json!(db.install_root().to_string_lossy());
-        }
-        if before_value["updated_at"].is_null() {
-            // EmptyState 的 1970 仅用于进程内摘要输入，不写入持久 History/State；
-            // state.before 使用本次业务已捕获的真实执行时间。
-            before_value["updated_at"] = json!(crate::xpkg::now_utc_iso()?);
-        }
-        if before_value["next_history_seq"].as_u64().unwrap_or(0) == 0 {
-            before_value["next_history_seq"] = json!(1);
-        }
         crate::action::write_json_atomic_with_sync(
             &dir.join("state.before.json"),
             &before_value,
             Some(&mut sync),
         )?;
+        let before_meta = crate::installed::meta_value_for_state(state, true);
+        crate::internal_schema::state_meta().validate(&before_meta)
+            .map_err(|e| XpkgError::new_categorized("E_STATE_FAILED", "state", format!("state-meta.before Schema 校验失败: {e}")))?;
+        crate::action::write_json_atomic_with_sync(
+            &dir.join("state-meta.before.json"),
+            &before_meta,
+            Some(&mut sync),
+        )?;
         save_catalog_snapshot(&dir, "environments.before.json", db, &mut sync)?;
         write_operation_status(&dir, "running", &mut sync)?;
+        let operation = read_json_file(&dir.join("operation.json"))?;
+        let effective_history_seq = operation["history_seq"]
+            .as_u64()
+            .unwrap_or(history_seq);
+        let existing_l1 = crate::command_stream::load_l1_record(&dir)?;
+        if existing_l1.is_none() {
+            let record = crate::command_stream::CommandRecord {
+                spec: crate::xpkg::SPEC_VERSION.to_string(),
+                kind: "command-record".to_string(),
+                cmd_seq: effective_history_seq.max(1),
+                operate_id: id.to_string(),
+                transaction_id: id.to_string(),
+                command: json!({"name": "operation", "operate_id": id}),
+                status: crate::command_stream::CommandStatus::Running,
+                effect_kind: crate::command_stream::EffectKind::NoneEffect,
+                l2_block: None,
+                l2_digest_after: None,
+                state_digest_after: None,
+                created_at: crate::xpkg::now_utc_iso()?,
+            };
+            crate::command_stream::write_new_l1_record(db, &dir, &record)?;
+        }
         let mut tx = Transaction {
             dir,
             meta: TxMeta {
@@ -942,7 +1008,9 @@ impl Transaction {
             extra_outputs: None,
             sync,
             started: std::time::Instant::now(),
-            forward_undo: false,
+            l2_effect: crate::command_stream::EffectKind::NoneEffect,
+            l2_block: None,
+            l2_blocks_after: None,
         };
         tx.save_meta()?;
         tx.sync_all()?;
@@ -952,6 +1020,8 @@ impl Transaction {
     fn load(dir: PathBuf) -> Result<Transaction> {
         let path = dir.join("transaction.json");
         let value = read_json_file(&path)?;
+        crate::schema::validate_value(value.clone(), "transaction.json", crate::schema::transaction())
+            .map_err(|e| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?;
         if !crate::xpkg::spec_supported(value["spec"].as_str().unwrap_or(""))
             || value["type"] != "transaction"
         {
@@ -1014,7 +1084,9 @@ impl Transaction {
             extra_outputs: None,
             sync: crate::atomic_fs::DirectorySync::new(),
             started: std::time::Instant::now(),
-            forward_undo: false,
+            l2_effect: crate::command_stream::EffectKind::NoneEffect,
+            l2_block: None,
+            l2_blocks_after: None,
         })
     }
 
@@ -1024,8 +1096,44 @@ impl Transaction {
         self.extra_outputs = Some(value);
     }
 
-    pub fn set_forward_undo(&mut self) {
-        self.forward_undo = true;
+    /// 记录本事务提交后应写入 L1 的 L2 效果与候选栈。
+    pub fn set_l2_commit(
+        &mut self,
+        effect: crate::command_stream::EffectKind,
+        block: Option<crate::command_stream::L2Block>,
+        blocks_after: Vec<crate::command_stream::L2Block>,
+    ) -> Result<()> {
+        match effect {
+            crate::command_stream::EffectKind::Push => {
+                if block.is_none() {
+                    return crate::xpkg::err_categorized(
+                        "E_TRANSACTION_FAILED",
+                        "transaction",
+                        "push 效果必须携带 l2_block",
+                    );
+                }
+            }
+            crate::command_stream::EffectKind::Empty | crate::command_stream::EffectKind::Pop => {
+                if block.is_some() {
+                    return crate::xpkg::err_categorized(
+                        "E_TRANSACTION_FAILED",
+                        "transaction",
+                        "empty/pop 效果不得携带 l2_block",
+                    );
+                }
+            }
+            crate::command_stream::EffectKind::NoneEffect => {
+                return crate::xpkg::err_categorized(
+                    "E_TRANSACTION_FAILED",
+                    "transaction",
+                    "提交效果不得为 none",
+                );
+            }
+        }
+        self.l2_effect = effect;
+        self.l2_block = block;
+        self.l2_blocks_after = Some(blocks_after);
+        Ok(())
     }
 
     /// 在任何破坏性动作之前持久化 remove 恢复选项。
@@ -1043,12 +1151,16 @@ impl Transaction {
         let mut value = serde_json::to_value(&normalized).unwrap();
         value["spec"] = json!(crate::xpkg::SPEC_VERSION);
         value["type"] = json!("recovery-options");
+        crate::internal_schema::recovery_options().validate(&value)
+            .map_err(|e| recovery_options_error(format!("恢复选项 Schema 校验失败: {e}")))?;
         self.write_json(&recovery_options_path(&self.dir), &value)?;
         self.sync_all()?;
         Ok(())
     }
 
     pub fn write_plan(&mut self, plan: &Value) -> Result<()> {
+        crate::schema::plan().validate(plan)
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_PLAN_INVALID", "plan", format!("plan.json Schema 校验失败: {e}")))?;
         let path = self.dir.join("plan.json");
         self.write_json(&path, plan)?;
         self.sync_all()
@@ -1087,7 +1199,7 @@ impl Transaction {
                     )
                 })?;
             let mut contract: crate::contract::Contract =
-                serde_json::from_value(contract_value).map_err(|error| {
+                crate::schema::from_value(contract_value, "contract.json", crate::schema::contract()).map_err(|error| {
                     crate::xpkg::coded_err(
                         "E_HISTORY_MATERIAL_CORRUPT",
                         "history",
@@ -1169,6 +1281,8 @@ impl Transaction {
             manifest["contract_sha256"] = json!(sha);
             manifest["contract_digest"] = json!(digest);
         }
+        crate::schema::archive_manifest().validate(&manifest)
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", format!("archive-manifest.json Schema 校验失败: {e}")))?;
         crate::action::write_json_atomic(&self.dir.join("archive-manifest.json"), &manifest)
     }
 
@@ -1177,14 +1291,31 @@ impl Transaction {
         let mut operation = read_json_file(&path)?;
         operation["command"] = command.clone();
         operation["command_sha256"] = json!(crate::action::canonical_json_sha256(command));
-        self.write_json(&path, &operation)?;
-        self.sync_all()
+        self.write_json(&path, &validate_operation_value(operation.clone())?)?;
+        self.sync_all()?;
+        let l1_command = if command.is_object() {
+            let mut command = command.clone();
+            if command.get("name").is_none() {
+                if let Some(kind) = operation["kind"].as_str() {
+                    if let Some(object) = command.as_object_mut() {
+                        object.insert("name".to_string(), json!(kind));
+                    }
+                }
+            }
+            command
+        } else {
+            json!({"name": operation["kind"], "command": command})
+        };
+        crate::command_stream::update_running_l1_command(&self.dir, &l1_command)?;
+        Ok(())
     }
 
     fn save_meta(&mut self) -> Result<()> {
         let mut value = serde_json::to_value(&self.meta).unwrap();
         value["spec"] = json!(crate::xpkg::SPEC_VERSION);
         value["type"] = json!("transaction");
+        crate::schema::validate_value(value.clone(), "transaction.json", crate::schema::transaction())
+            .map_err(|e| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?;
         let path = self.dir.join("transaction.json");
         self.write_json(&path, &value)
     }
@@ -1200,6 +1331,8 @@ impl Transaction {
         let mut value = serde_json::to_value(&committed).unwrap();
         value["spec"] = json!(crate::xpkg::SPEC_VERSION);
         value["type"] = json!("transaction");
+        crate::schema::validate_value(value.clone(), "transaction.json", crate::schema::transaction())
+            .map_err(|e| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?;
         let path = self.dir.join("transaction.json");
         crate::action::write_json_atomic(&path, &value)?;
         self.meta = committed;
@@ -1218,12 +1351,16 @@ impl Transaction {
         value["spec"] = json!(crate::xpkg::SPEC_VERSION);
         value["type"] = json!("package-change");
         let path = self.recovery_path(&recovery.instance_id);
+        crate::schema::validate_value(value.clone(), "package-change", crate::schema::package_change())
+            .map_err(|e| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?;
         self.write_json(&path, &value)
     }
 
     fn recovery(&self, name: &str) -> Result<Recovery> {
         let path = self.recovery_path(name);
         let value = read_json_file(&path)?;
+        crate::schema::validate_value(value.clone(), "package-change", crate::schema::package_change())
+            .map_err(|e| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?;
         if !crate::xpkg::spec_supported(value["spec"].as_str().unwrap_or(""))
             || value["type"] != "package-change"
         {
@@ -1390,6 +1527,8 @@ impl Transaction {
                 .dir
                 .join("bindings")
                 .join(format!("{}.json", id.replace(['/', ':', '#'], "_")));
+            let value = crate::schema::validate_value(value, "binding-change", crate::schema::binding_change())
+                .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?;
             self.write_json(&path, &value)?;
         }
         Ok(())
@@ -1401,14 +1540,32 @@ impl Transaction {
         success: Option<(&Path, Value)>,
         db: &StateDb,
     ) -> Result<()> {
-        let before = State::from_document(read_json_file(&self.dir.join("state.before.json"))?)?;
+        let before = crate::installed::load_state_snapshot(db, &self.dir.join("state.before.json"))?;
         self.record_binding_changes(&before, state)?;
-        let mut after_value = serde_json::to_value(state).unwrap();
-        after_value["spec"] = json!(crate::xpkg::SPEC_VERSION);
-        after_value["type"] = json!("installed-state");
-        after_value["pending_operations"] = json!([]);
+        let blocks_after: Vec<crate::command_stream::L2Block> = match &self.l2_blocks_after {
+            Some(blocks) => blocks.clone(),
+            None => crate::command_stream::fold_l1_from_disk(db)?,
+        };
+        let l2_digest_after = crate::command_stream::l2_digest(&blocks_after)?;
         let after_path = self.dir.join("state.after.json");
-        self.write_json(&after_path, &after_value)?;
+        match self.l2_effect {
+            crate::command_stream::EffectKind::Empty => {
+                // 纯 no-op：不写 installed.json、不增 generation，但仍同步 L2 投影与会话快照。
+                crate::command_stream::write_l2_projection(db, &blocks_after)?;
+                let after_value = if db.has_state() {
+                    crate::action::read_json(&db.state_file())?
+                } else {
+                    db.empty_state_value()
+                };
+                self.write_json(&after_path, &after_value)?;
+            }
+            _ => {
+                db.save_with_l2(state, &blocks_after)?;
+                let after_value = crate::action::read_json(&db.state_file())?;
+                self.write_json(&after_path, &after_value)?;
+            }
+        }
+        crate::installed::write_snapshot_meta(&self.dir, "after", state)?;
         if let Some((_, pointer)) = &success {
             let archived_pointer = self.dir.join("successful-install.after.json");
             self.write_json(&archived_pointer, pointer)?;
@@ -1548,106 +1705,63 @@ impl Transaction {
         }
         db.set_revision(next)?;
         self.sync_all()?;
-        self.write_committed_meta()?;
-        if let Some((path, pointer)) = success {
-            if let Err(error) = crate::action::write_json_atomic(path, &pointer) {
-                match self.finalize_committed(db) {
-                    Ok(()) => crate::info!(
-                        "  警告: 成功指针写入失败，已按已提交状态重试补发: {}",
-                        error
-                    ),
-                    Err(retry) => crate::info!(
-                        "  警告: 事务已提交，但成功指针补发未完成: {}; {}",
-                        error,
-                        retry
-                    ),
+        if let Err(error) = self.write_committed_meta() {
+            let disk_committed = read_json_file(&self.dir.join("transaction.json"))
+                .ok()
+                .is_some_and(|value| value["status"].as_str() == Some("committed"));
+            if !disk_committed {
+                return Err(error);
+            }
+            crate::info!(
+                "  警告: 提交标记持久化返回错误，但磁盘事务已提交，按已提交状态继续: {}",
+                error
+            );
+            self.meta.status = "committed".to_string();
+            self.meta.inflight = None;
+        }
+        // 唯一提交判定点：最后一步把 L1 `command.json` 原子改为 committed。
+        let existing_l1 = crate::command_stream::load_l1_record(&self.dir)?.ok_or_else(|| {
+            XpkgError::new_categorized(
+                "E_TRANSACTION_FAILED",
+                "transaction",
+                format!("事务缺少 L1 记录: {}", self.dir.display()),
+            )
+        })?;
+        let after_value = read_json_file(&after_path)?;
+        let state_digest_after = crate::command_stream::state_tables_digest(
+            &after_value["packages"],
+            &after_value["package_files"],
+            &after_value["installed_files"],
+        );
+        let mut committed_record = existing_l1;
+        committed_record.status = crate::command_stream::CommandStatus::Committed;
+        committed_record.effect_kind = self.l2_effect;
+        committed_record.l2_block = self.l2_block.clone();
+        committed_record.l2_digest_after = Some(l2_digest_after);
+        committed_record.state_digest_after = Some(state_digest_after);
+        crate::command_stream::transition_l1_record(&self.dir, &committed_record)?;
+        crate::atomic_fs::fsync_dir(&self.dir)?;
+        self.sync_all()?;
+        // 指针是视图收尾：L1 committed 之后执行；失败只告警，由恢复器按指针纪律收敛。
+        match self.l2_effect {
+            crate::command_stream::EffectKind::Pop => {
+                if let Err(error) = remove_pointer_file(db) {
+                    crate::info!("  警告: 事务已提交，但成功指针删除未完成: {}", error);
+                }
+            }
+            _ => {
+                if let Some((path, pointer)) = success {
+                    if let Err(error) = crate::action::write_json_atomic(path, &pointer) {
+                        crate::info!(
+                            "  警告: 事务已提交，但成功指针补发未完成: {}",
+                            error
+                        );
+                    }
                 }
             }
         }
         if let Err(error) = self.cleanup_staging() {
             crate::info!("  警告: 事务已提交，但暂存清理失败: {}", error);
-        }
-        Ok(())
-    }
-
-    fn finalize_committed(&self, db: &StateDb) -> Result<()> {
-        let mut expected = State::from_document(read_json_file(&self.dir.join("state.after.json"))?)?;
-        let mut actual = db.load()?;
-        // pending_operations 是 deprecated 占位，旧非空数组只读忽略；
-        // Undo 删除末节点后，保留节点的 state.after 只约束业务状态；
-        // 运行期计数和时间戳由当前 State 与 state-revision 自洽性校验。
-        let stale_pending = !actual.pending_operations.is_empty();
-        expected.pending_operations.clear();
-        actual.pending_operations.clear();
-        let actual_generation = actual.generation;
-        expected.generation = actual_generation;
-        expected.updated_at = actual.updated_at.clone();
-        expected.next_history_seq = actual.next_history_seq;
-        if actual != expected || db.revision()? != actual_generation {
-            return crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", format!(
-                "已提交事务的状态或 revision 不一致: {}",
-                self.dir.display()
-            ));
-        }
-        if stale_pending {
-            // 旧 State 的 stale pending 数组在成功写回时规范化为 []。
-            db.save(&actual)?;
-        }
-        let archived = self.dir.join("successful-install.after.json");
-        if archived.is_file() {
-            let pointer = read_json_file(&archived)?;
-            if pointer["operate_id"].as_str() != Some(self.id())
-                || pointer["output"]["installed"].as_str()
-                    != Some(db.dir.join("installed.json").to_string_lossy().as_ref())
-                || pointer["output"]["sha256"].as_str()
-                    != Some(crate::xpkg::sha256_file(&self.dir.join("state.after.json"))?.as_str())
-            {
-                return crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", "成功指针归档与已提交状态不符");
-            }
-            let target = db.dir.join("successful-install.json");
-            if target.is_file() {
-                let existing = read_json_file(&target)?;
-                crate::action::validate_pointer_value(&existing)?;
-                if existing["output"]["installed"].as_str()
-                    != Some(db.dir.join("installed.json").to_string_lossy().as_ref())
-                {
-                    return crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", "成功指针记录的安装根已迁移");
-                }
-                let operation_path = existing["operation"]
-                    .as_str()
-                    .ok_or_else(|| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", "既有成功指针缺少 operation".to_string()))?;
-                let operation = read_json_file(Path::new(operation_path))?;
-                for field in ["spec", "operate_id", "status", "stage"] {
-                    if existing["record"][field] != operation[field] {
-                        return crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", "成功指针与磁盘 operation 的身份、状态或阶段不一致");
-                    }
-                }
-                let old_state = Path::new(operation_path)
-                    .parent()
-                    .ok_or_else(|| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", "成功指针 operation 缺少目录".to_string()))?
-                    .join("state.after.json");
-                if old_state.is_file()
-                    && existing["output"]["sha256"].as_str()
-                        != Some(crate::xpkg::sha256_file(&old_state)?.as_str())
-                {
-                    return crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", "成功指针的输出摘要不符");
-                }
-                if existing != pointer {
-                    let old_sequence = operation["history_seq"]
-                        .as_u64()
-                        .ok_or_else(|| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", "既有 operation 缺少 history_seq".to_string()))?;
-                    let current_sequence = read_json_file(&self.dir.join("operation.json"))?
-                        ["history_seq"]
-                        .as_u64()
-                        .ok_or_else(|| XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", "当前 operation 缺少 history_seq".to_string()))?;
-                    if old_sequence >= current_sequence {
-                        return crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", "成功指针指向的操作不早于当前提交，拒绝覆盖");
-                    }
-                }
-            }
-            if !target.is_file() || read_json_file(&target)? != pointer {
-                crate::action::write_json_atomic(&target, &pointer)?;
-            }
         }
         Ok(())
     }
@@ -1664,28 +1778,67 @@ impl Transaction {
             Ok(()) => Ok(()),
             Err(error) => {
                 let dir = self.dir.clone();
+                let l1_committed = crate::command_stream::load_l1_record(&dir)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|record| {
+                        record.status == crate::command_stream::CommandStatus::Committed
+                    });
                 match Transaction::load(dir) {
-                    Ok(loaded) if loaded.meta.status == "committed" => match loaded.recover(db) {
-                        Ok(()) => {
-                            crate::info!(
-                                "  警告: 提交标记持久化返回错误，但磁盘事务已提交，按已提交状态继续: {}",
-                                error
-                            );
-                            Ok(())
+                    Ok(loaded) => {
+                        if l1_committed {
+                            match loaded.recover(db) {
+                                Ok(()) => {
+                                    crate::info!(
+                                        "  警告: 提交收尾返回错误，但 L1 已 committed，按已提交状态继续: {}",
+                                        error
+                                    );
+                                    Ok(())
+                                }
+                                Err(recovery) => crate::xpkg::err_categorized(
+                                    "E_TRANSACTION_FAILED",
+                                    "transaction",
+                                    format!("{};{}", error, recovery),
+                                ),
+                            }
+                        } else {
+                            match loaded.recover(db) {
+                                Ok(()) => Err(error),
+                                Err(recovery) => crate::xpkg::err_categorized(
+                                    "E_TRANSACTION_FAILED",
+                                    "transaction",
+                                    format!("{};{}", error, recovery),
+                                ),
+                            }
                         }
-                        Err(recovery) => crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", format!("{};{}", error, recovery)),
-                    },
-                    Ok(loaded) => match loaded.recover(db) {
-                        Ok(()) => Err(error),
-                        Err(recovery) => crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", format!("{};{}", error, recovery)),
-                    },
-                    Err(load_error) => match self.recover(db) {
-                        Ok(()) => Err(error),
-                        Err(recovery) => crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", format!(
-                            "{};事务记录重载失败: {};{}",
-                            error, load_error, recovery
-                        )),
-                    },
+                    }
+                    Err(load_error) => {
+                        if l1_committed {
+                            match self.recover(db) {
+                                Ok(()) => {
+                                    crate::info!(
+                                        "  警告: 提交收尾返回错误但 L1 已 committed，事务记录重载失败: {}",
+                                        load_error
+                                    );
+                                    Ok(())
+                                }
+                                Err(recovery) => crate::xpkg::err_categorized(
+                                    "E_TRANSACTION_FAILED",
+                                    "transaction",
+                                    format!("{};事务记录重载失败: {};{}", error, load_error, recovery),
+                                ),
+                            }
+                        } else {
+                            match self.recover(db) {
+                                Ok(()) => Err(error),
+                                Err(recovery) => crate::xpkg::err_categorized(
+                                    "E_TRANSACTION_FAILED",
+                                    "transaction",
+                                    format!("{};事务记录重载失败: {};{}", error, load_error, recovery),
+                                ),
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1755,36 +1908,38 @@ impl Transaction {
         }
     }
 
-    pub fn recover(mut self, db: &StateDb) -> Result<()> {
-        if self.forward_undo {
-            return Ok(());
-        }
-        if self.meta.status == "committed" {
+    pub fn recover(self, db: &StateDb) -> Result<()> {
+        self.recover_with_terminal(db, crate::command_stream::CommandStatus::Failed)
+    }
+
+    pub(crate) fn recover_with_terminal(
+        mut self,
+        db: &StateDb,
+        terminal: crate::command_stream::CommandStatus,
+    ) -> Result<()> {
+        let l1_record = crate::command_stream::load_l1_record(&self.dir)?;
+        if l1_record.is_none() && self.meta.status == "committed" {
+            // 非 L1 合成/遗留事务：不按未提交回滚，仅清理暂存。
             crate::atomic_fs::fsync_dir(&self.dir)?;
             self.sync_all()?;
-            if !lightweight_noop(&self.dir) && operation_dirs(db).last() == Some(&self.dir) {
-                self.finalize_committed(db)?;
-                let plan_path = self.dir.join("plan.json");
-                if plan_path.is_file() {
-                    let plan_value = read_json_file(&plan_path)?;
-                    if plan_value["command"] == "install" {
-                        let plan: crate::deployment_plan::Plan =
-                            serde_json::from_value(plan_value)
-                                .map_err(|error| XpkgError::io_categorized("E_TRANSACTION_FAILED", "transaction", &error, format!("恢复计划 {} 解析失败: {}", plan_path.display(), error)))?;
-                        let scope: BTreeSet<String> = plan
-                            .actions
-                            .iter()
-                            .map(|action| action.instance_id.clone())
-                            .collect();
-                        for warning in crate::apply::final_verification_warnings(
-                            db,
-                            db.install_root(),
-                            &scope,
-                            self.id(),
-                        ) {
-                            crate::info!("  警告: {}", warning);
-                        }
-                    }
+            if let Err(error) = self.cleanup_staging() {
+                crate::info!("  警告: 已提交事务暂存清理失败: {}", error);
+            }
+            return Ok(());
+        }
+        if l1_record.as_ref().is_some_and(|record| {
+            record.status == crate::command_stream::CommandStatus::Committed
+        }) {
+            crate::atomic_fs::fsync_dir(&self.dir)?;
+            self.sync_all()?;
+            if l1_record
+                .as_ref()
+                .is_some_and(|record| record.effect_kind == crate::command_stream::EffectKind::Pop)
+            {
+                let pointer = db.dir.join("successful-install.json");
+                if pointer.is_file() {
+                    crate::atomic_fs::remove_file_synced(&pointer)?;
+                    crate::atomic_fs::fsync_dir(&db.dir)?;
                 }
             }
             if let Err(error) = self.cleanup_staging() {
@@ -1794,6 +1949,15 @@ impl Transaction {
         }
         if self.meta.status == "recovered" {
             self.sync_all()?;
+            if l1_record.as_ref().is_some_and(|record| {
+                record.status == crate::command_stream::CommandStatus::Running
+            }) {
+                crate::command_stream::mark_l1_failed_or_recovered(
+                    &self.dir,
+                    crate::command_stream::CommandStatus::Recovered,
+                )?;
+                crate::atomic_fs::fsync_dir(&self.dir)?;
+            }
             let recovery_options = if operation_is_remove(&self.dir) {
                 Some(load_recovery_options(&self.dir)?.ok_or_else(|| {
                     recovery_options_error("remove 事务缺少 recovery-options.json".to_string())
@@ -1846,15 +2010,15 @@ impl Transaction {
         // 在修改事务状态或恢复任何文件前，严格校验实际消费的
         // state.before、全部恢复文档及备份；失败保留事务/状态/恢复现场不变。
         let before_path = self.dir.join("state.before.json");
-        let before_value = read_json_file(&before_path).map_err(|error| {
-            crate::xpkg::coded_err(
+        if !before_path.is_file() {
+            return Err(crate::xpkg::coded_err(
                 "E_RECOVERY_SNAPSHOT_INVALID",
                 "recovery",
                 Some("/state.before.json"),
-                format!("恢复快照 state.before.json 不可读: {}", error),
-            )
-        })?;
-        let before = State::from_document(before_value).map_err(|error| {
+                "恢复快照 state.before.json 不可读: 文件不存在".to_string(),
+            ));
+        }
+        let before = crate::installed::load_state_snapshot(db, &before_path).map_err(|error| {
             crate::xpkg::coded_err(
                 "E_RECOVERY_SNAPSHOT_INVALID",
                 "recovery",
@@ -1908,11 +2072,6 @@ impl Transaction {
             ));
         }
         restore_overwrites_in(&self.dir, db.install_root())?;
-        // 业务状态可以回退；防回滚安全高水位不可以。
-        // 当前 State 损坏但 before 合法时仍允许依据 before 恢复。
-        let mut restored = db.load().unwrap_or_default();
-        restored.restore_business_from(&before);
-        restored.updated_at = before.updated_at.clone();
         let empty_root_rollback = !self.dir.join("state-revision.before").is_file()
             && before.generation == 0
             && before.packages.is_empty()
@@ -1920,13 +2079,30 @@ impl Transaction {
         restore_revision_snapshot(&self.dir, db, &mut self.sync)?;
         if empty_root_rollback {
             // 空根回滚恢复为无 installed.json，不落盘 1970 占位 State。
-            let state_file = db.dir.join("installed.json");
-            if state_file.is_file() {
-                crate::atomic_fs::remove_file_synced(&state_file)?;
+            for name in [
+                "installed.json",
+                "state-meta.json",
+                "environment-bindings.json",
+                "environment-observations.json",
+            ] {
+                let path = db.dir.join(name);
+                if path.is_file() {
+                    crate::atomic_fs::remove_file_synced(&path)?;
+                }
             }
+            let blocks = crate::command_stream::fold_l1_from_disk(db)?;
+            crate::command_stream::write_l2_projection(db, &blocks)?;
         } else {
-            db.stamp_recovered_state(&mut restored)?;
-            crate::persistence::save_state(db, &restored)?;
+            // 逐字节恢复提交前 installed.json 与侧车，保持 state_sha256 与外部计划前置条件不变。
+            let state_file = db.dir.join("installed.json");
+            crate::action::copy_json_atomic_with_sync(
+                &before_path,
+                &state_file,
+                Some(&mut self.sync),
+            )?;
+            crate::installed::restore_main_sidecars_from_snapshot(db, &self.dir, &mut self.sync)?;
+            let blocks = crate::command_stream::fold_l1_from_disk(db)?;
+            crate::command_stream::write_l2_projection(db, &blocks)?;
         }
         restore_catalog_snapshot(&self.dir, db, &mut self.sync)?;
         if !crate::ownership::restore_index_snapshot(&self.dir, db, &mut self.sync)? {
@@ -1962,6 +2138,17 @@ impl Transaction {
             &mut self.sync,
         )?;
         self.sync_all()?;
+        if l1_record.as_ref().is_some_and(|record| {
+            record.status == crate::command_stream::CommandStatus::Running
+        }) {
+            let terminal = if terminal == crate::command_stream::CommandStatus::Recovered {
+                crate::command_stream::CommandStatus::Recovered
+            } else {
+                crate::command_stream::CommandStatus::Failed
+            };
+            crate::command_stream::mark_l1_failed_or_recovered(&self.dir, terminal)?;
+            crate::atomic_fs::fsync_dir(&self.dir)?;
+        }
         if let Err(error) = self.cleanup_staging() {
             crate::info!("  警告: 已恢复事务暂存清理失败: {}", error);
         }
@@ -1997,18 +2184,24 @@ fn remove_payload(
     let guard = PathGuard::new(root)?;
     let prefix = prefix.trim_start_matches('/');
     let ownership_index = crate::ownership::load_index_file(db)?;
-    let removed: Vec<String> = files["files"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .chain(files["links"].as_object().into_iter().flatten())
-        .map(|(rel, _)| rel.clone())
-        .collect();
-    for rel in &removed {
+    for (rel, meta) in files["files"].as_object().into_iter().flatten() {
         let candidate = root.join(prefix).join(rel);
         let candidate_text = candidate.to_string_lossy().to_string();
-        if std::fs::symlink_metadata(&candidate).is_err() || kept.contains(&candidate_text) {
+        if kept.contains(&candidate_text) {
             continue;
+        }
+        let Ok(observed) = std::fs::symlink_metadata(&candidate) else {
+            continue;
+        };
+        if observed.file_type().is_symlink() || !observed.is_file() {
+            // 目标已变成外部对象/其他类型：回滚不静默删除。
+            continue;
+        }
+        if let Some(expected) = meta["sha256"].as_str() {
+            if crate::xpkg::sha256_file(&candidate)? != expected {
+                // 内容与本次事务写入不符（例如提交前被外部创建）：保留外部对象。
+                continue;
+            }
         }
         if let Some(index) = &ownership_index {
             let owners = crate::ownership::entry_owners(index, &candidate_text);
@@ -2016,6 +2209,36 @@ fn remove_payload(
                 && (!owners.iter().any(|owner| owner == name) || owners.len() > 1)
             {
                 // 其他包当前拥有该路径或共享引用仍存在：回滚/undo 不得误删/重写。
+                continue;
+            }
+        }
+        let path = guard.check_removal(&candidate.to_string_lossy())?;
+        crate::atomic_fs::remove_file_synced_in(root, &path)?;
+    }
+    for (rel, target) in files["links"].as_object().into_iter().flatten() {
+        let candidate = root.join(prefix).join(rel);
+        let candidate_text = candidate.to_string_lossy().to_string();
+        if kept.contains(&candidate_text) {
+            continue;
+        }
+        let Ok(observed) = std::fs::symlink_metadata(&candidate) else {
+            continue;
+        };
+        if !observed.file_type().is_symlink() {
+            continue;
+        }
+        let actual = std::fs::read_link(&candidate)
+            .map_err(|error| XpkgError::from_io_error("E_TRANSACTION_FAILED", "transaction", &error))?
+            .to_string_lossy()
+            .to_string();
+        if target.as_str().is_some_and(|expected| expected != actual) {
+            continue;
+        }
+        if let Some(index) = &ownership_index {
+            let owners = crate::ownership::entry_owners(index, &candidate_text);
+            if !owners.is_empty()
+                && (!owners.iter().any(|owner| owner == name) || owners.len() > 1)
+            {
                 continue;
             }
         }
@@ -2470,10 +2693,409 @@ fn finish_interrupted_capture(dir: &Path) -> Result<()> {
     sync.sync_all()
 }
 
-pub fn recover_all(db: &StateDb) -> Result<()> {
+fn state_store_names(db: &StateDb) -> Option<(PathBuf, String)> {
+    let parent = db.dir.parent()?.to_path_buf();
+    let name = db.dir.file_name()?.to_string_lossy().to_string();
+    (!name.is_empty()).then_some((parent, name))
+}
+
+/// 清理同级 `.retiring-*` 墓碑残留（调用方必须已持有状态锁）。
+pub(crate) fn cleanup_retiring_tombstones(db: &StateDb) -> Result<()> {
+    let Some((parent, name)) = state_store_names(db) else {
+        return Ok(());
+    };
+    let prefix = format!("{}.retiring-", name);
+    let entries = match std::fs::read_dir(&parent) {
+        Ok(entries) => entries,
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(())
+        }
+        Err(error) => {
+            return Err(XpkgError::from_io_error(
+                "E_TRANSACTION_FAILED",
+                "transaction",
+                &error,
+            ))
+        }
+    };
+    let mut removed = false;
+    for entry in entries {
+        let entry = entry
+            .map_err(|error| XpkgError::from_io_error("E_TRANSACTION_FAILED", "transaction", &error))?;
+        let entry_name = entry.file_name().to_string_lossy().to_string();
+        if !entry_name.starts_with(&prefix) {
+            continue;
+        }
+        let path = entry.path();
+        let metadata = match std::fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(XpkgError::from_io_error(
+                    "E_TRANSACTION_FAILED",
+                    "transaction",
+                    &error,
+                ))
+            }
+        };
+        if metadata.file_type().is_symlink() || !metadata.is_dir() {
+            return crate::xpkg::err_categorized(
+                "E_TRANSACTION_FAILED",
+                "transaction",
+                format!("退休墓碑路径不是真实目录: {}", path.display()),
+            );
+        }
+        match std::fs::remove_dir_all(&path) {
+            Ok(()) => removed = true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(XpkgError::from_io_error(
+                    "E_TRANSACTION_FAILED",
+                    "transaction",
+                    &error,
+                ))
+            }
+        }
+    }
+    if removed {
+        crate::atomic_fs::fsync_dir(&parent)?;
+    }
+    Ok(())
+}
+
+/// 统一空栈归零原子墓碑退休：rename 同级墓碑 → fsync 父目录 → 删除墓碑。
+/// 返回后旧 `db.dir` 已不存在，调用方不得继续读写 `db.dir`。
+pub(crate) fn retire_state_store(db: &StateDb) -> Result<()> {
+    let Some((parent, name)) = state_store_names(db) else {
+        return Ok(());
+    };
+    match std::fs::symlink_metadata(&db.dir) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            cleanup_retiring_tombstones(db)?;
+            return Ok(());
+        }
+        Err(error) => {
+            return Err(XpkgError::from_io_error(
+                "E_TRANSACTION_FAILED",
+                "transaction",
+                &error,
+            ))
+        }
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            return crate::xpkg::err_categorized(
+                "E_TRANSACTION_FAILED",
+                "transaction",
+                format!("状态目录必须是真实目录: {}", db.dir.display()),
+            )
+        }
+        Ok(_) => {}
+    }
+    cleanup_retiring_tombstones(db)?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let mut tombstone = None;
+    for attempt in 0u32..1024 {
+        let candidate = parent.join(format!(
+            "{}.retiring-{}-{}",
+            name,
+            std::process::id(),
+            nanos.wrapping_add(attempt as u128)
+        ));
+        if std::fs::symlink_metadata(&candidate).is_err() {
+            tombstone = Some(candidate);
+            break;
+        }
+    }
+    let tombstone = tombstone.ok_or_else(|| {
+        XpkgError::new_categorized(
+            "E_TRANSACTION_FAILED",
+            "transaction",
+            "无法分配唯一退休墓碑路径".to_string(),
+        )
+    })?;
+    crate::atomic_fs::fsync_dir(&parent)?;
+    std::fs::rename(&db.dir, &tombstone).map_err(|error| {
+        XpkgError::io_categorized(
+            "E_TRANSACTION_FAILED",
+            "transaction",
+            &error,
+            format!(
+                "状态库原子墓碑改名失败 {}: {}",
+                tombstone.display(),
+                error
+            ),
+        )
+    })?;
+    crate::atomic_fs::fsync_dir(&parent)?;
+    if let Err(error) = std::fs::remove_dir_all(&tombstone) {
+        crate::info!(
+            "  警告: 退休墓碑清理失败（留待后续恢复器清理）: {}: {}",
+            tombstone.display(),
+            error
+        );
+    }
+    crate::atomic_fs::fsync_dir(&parent)?;
+    Ok(())
+}
+
+fn finish_interrupted_capture_status(
+    dir: &Path,
+    status: &str,
+    code: &str,
+    message: String,
+) -> Result<()> {
+    let mut sync = crate::atomic_fs::DirectorySync::new();
+    let operation_path = dir.join("operation.json");
+    let stage = if operation_path.is_file() {
+        let mut operation = read_json_file(&operation_path)?;
+        let stage = operation["stage"].as_str().unwrap_or("execute").to_string();
+        operation["status"] = json!(status);
+        crate::action::write_json_atomic_with_sync(&operation_path, &operation, Some(&mut sync))?;
+        stage
+    } else {
+        "execute".to_string()
+    };
+    if dir.join("plan.json").is_file() || operation_path.is_file() {
+        write_operation_result(
+            dir,
+            status,
+            &stage,
+            json!({}),
+            crate::action::structured_error(code, "transaction_failed", message),
+            if status == "recovered" {
+                "completed"
+            } else {
+                "not_needed"
+            },
+            &mut sync,
+        )?;
+    }
+    sync.sync_all()
+}
+
+fn installed_matches_committed_tip(
+    db: &StateDb,
+    last_c: &crate::command_stream::CommandRecord,
+    expected_l2_digest: &str,
+) -> Result<bool> {
+    if !db.has_state() {
+        return Ok(false);
+    }
+    let value = match read_json_file(&db.state_file()) {
+        Ok(value) => value,
+        Err(_) => return Ok(false),
+    };
+    if value["source_l2_digest"].as_str() != Some(expected_l2_digest) {
+        return Ok(false);
+    }
+    if value["generation"].as_u64() != Some(db.revision()?) {
+        return Ok(false);
+    }
+    if let Some(expected_state) = last_c.state_digest_after.as_deref() {
+        let actual = crate::command_stream::state_tables_digest(
+            &value["packages"],
+            &value["package_files"],
+            &value["installed_files"],
+        );
+        if actual != expected_state {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn restore_installed_from_committed_tip(
+    db: &StateDb,
+    last_c: &crate::command_stream::CommandRecord,
+    expected_l2_digest: &str,
+) -> Result<()> {
+    let dir = db.dir.join("operations").join(&last_c.operate_id);
+    let after_path = dir.join("state.after.json");
+    if !after_path.is_file() {
+        return Err(crate::xpkg::coded_err(
+            "E_TRANSACTION_FAILED",
+            "transaction",
+            Some("/state.after.json"),
+            format!(
+                "已提交 L1 记录 {} 缺少 state.after.json，拒绝猜测恢复",
+                last_c.operate_id
+            ),
+        ));
+    }
+    let result_path = dir.join("result.json");
+    if result_path.is_file() {
+        let result = read_json_file(&result_path)?;
+        let result = crate::schema::validate_value(result, "result.json", crate::schema::operation_result())
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?;
+        if let Some(expected) = result["outputs"]["sha256"].as_str() {
+            let actual = crate::xpkg::sha256_file(&after_path)?;
+            if actual != expected {
+                return Err(crate::xpkg::coded_err(
+                    "E_TRANSACTION_FAILED",
+                    "transaction",
+                    Some("/state.after.json"),
+                    format!(
+                        "state.after.json 摘要与 result 不符: {} 期望 {} 实际 {}",
+                        dir.display(),
+                        expected,
+                        actual
+                    ),
+                ));
+            }
+        }
+    }
+    let mut value = read_json_file(&after_path)?;
+    if value["root"].as_str() != Some(db.install_root().to_string_lossy().as_ref()) {
+        return crate::xpkg::err_categorized(
+            "E_STATE_FAILED",
+            "state",
+            format!(
+                "安装根已迁移:状态记录为 {},当前为 {}",
+                value["root"].as_str().unwrap_or(""),
+                db.install_root().display()
+            ),
+        );
+    }
+    value["source_l2_digest"] = json!(expected_l2_digest);
+    let parsed: crate::command_stream::InstalledState = crate::schema::from_value(
+        value.clone(),
+        "state.after.json",
+        crate::schema::installed_state(),
+    )
+    .map_err(|message| {
+        crate::xpkg::coded_err(
+            "E_TRANSACTION_FAILED",
+            "transaction",
+            Some("/state.after.json"),
+            format!("state.after.json 加载失败: {}", message),
+        )
+    })?;
+    crate::installed::verify_three_table_closure(&parsed)?;
+    let generation = parsed.generation;
+    let meta_path = dir.join("state-meta.after.json");
+    if !meta_path.is_file() {
+        return Err(crate::xpkg::coded_err(
+            "E_TRANSACTION_FAILED",
+            "transaction",
+            Some("/state-meta.after.json"),
+            format!("已提交 L1 记录 {} 缺少 state-meta.after.json", last_c.operate_id),
+        ));
+    }
+    let meta = read_json_file(&meta_path)?;
+    let mut sync = crate::atomic_fs::DirectorySync::new();
+    db.set_revision(generation)?;
+    crate::action::write_json_atomic_with_sync(&db.state_file(), &value, Some(&mut sync))?;
+    crate::installed::restore_main_sidecars_from_meta(db, &meta, &mut sync)?;
+    sync.sync_all()?;
+    Ok(())
+}
+
+fn remove_pointer_file(db: &StateDb) -> Result<()> {
+    let pointer = db.dir.join("successful-install.json");
+    if pointer.is_file() {
+        crate::atomic_fs::remove_file_synced(&pointer)?;
+        crate::atomic_fs::fsync_dir(&db.dir)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn enforce_pointer_rule_for_last_committed(
+    db: &StateDb,
+    records: &[crate::command_stream::CommandRecord],
+    last_c: &crate::command_stream::CommandRecord,
+) -> Result<()> {
+    let _ = records;
+    let pointer_path = db.dir.join("successful-install.json");
+    if last_c.effect_kind == crate::command_stream::EffectKind::Pop {
+        remove_pointer_file(db)?;
+        return Ok(());
+    }
+    let dir = db.dir.join("operations").join(&last_c.operate_id);
+    let operation_kind = read_json_file(&dir.join("operation.json"))
+        .ok()
+        .and_then(|value| value["kind"].as_str().map(str::to_string));
+    let command_name = last_c
+        .command
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    let kind = operation_kind
+        .or(command_name)
+        .unwrap_or_default();
+    if kind != "install"
+        || !matches!(
+            last_c.effect_kind,
+            crate::command_stream::EffectKind::Push | crate::command_stream::EffectKind::Empty
+        )
+    {
+        return Ok(());
+    }
+    let points_to_last = pointer_path.is_file()
+        && read_json_file(&pointer_path).ok().is_some_and(|pointer| {
+            pointer["operate_id"].as_str() == Some(last_c.operate_id.as_str())
+        });
+    if points_to_last {
+        return Ok(());
+    }
+    let archived = dir.join("successful-install.after.json");
+    if !archived.is_file() {
+        return Ok(());
+    }
+    let pointer = read_json_file(&archived)?;
+    crate::action::validate_pointer_value(&pointer)?;
+    if pointer["operate_id"].as_str() != Some(last_c.operate_id.as_str()) {
+        return crate::xpkg::err_categorized(
+            "E_TRANSACTION_FAILED",
+            "transaction",
+            format!(
+                "成功指针归档 operate_id 与最后 committed L1 不符: {}",
+                last_c.operate_id
+            ),
+        );
+    }
+    if !db.has_state() {
+        return crate::xpkg::err_categorized(
+            "E_TRANSACTION_FAILED",
+            "transaction",
+            "最后 committed 为 install 但 installed.json 缺失，拒绝补写成功指针".to_string(),
+        );
+    }
+    let installed_sha = crate::xpkg::sha256_file(&db.state_file())?;
+    if pointer["output"]["sha256"].as_str() != Some(installed_sha.as_str()) {
+        return crate::xpkg::err_categorized(
+            "E_TRANSACTION_FAILED",
+            "transaction",
+            format!(
+                "成功指针输出摘要与当前 installed.json 不符: 期望 {} 实际 {}",
+                pointer["output"]["sha256"].as_str().unwrap_or(""),
+                installed_sha
+            ),
+        );
+    }
+    crate::action::write_json_atomic(&pointer_path, &pointer)?;
+    crate::atomic_fs::fsync_dir(&db.dir)?;
+    Ok(())
+}
+
+fn process_legacy_operation_dirs(db: &StateDb) -> Result<()> {
     let directories = operation_dirs(db);
     let mut active = Vec::new();
     for dir in directories {
+        if dir.join("command.json").exists() {
+            continue;
+        }
         let operation_path = dir.join("operation.json");
         if !operation_path.is_file() {
             // 崩溃窗口可能只留下事务捕获目录（尚无 operation.json / 目标/状态写入）。
@@ -2490,45 +3112,198 @@ pub fn recover_all(db: &StateDb) -> Result<()> {
                 .map(|entry| entry.file_name().to_string_lossy().to_string())
                 .collect();
             if entries.iter().all(|name| ALLOWED.contains(&name.as_str())) {
-                std::fs::remove_dir_all(&dir).map_err(|e| XpkgError::from_io_error("E_TRANSACTION_FAILED", "transaction", &e))?;
+                std::fs::remove_dir_all(&dir)
+                    .map_err(|e| XpkgError::from_io_error("E_TRANSACTION_FAILED", "transaction", &e))?;
                 continue;
             }
-            return crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", format!(
-                "孤儿操作目录包含未识别文件，拒绝自动删除并保留现场: {}",
-                dir.display()
-            ));
+            return crate::xpkg::err_categorized(
+                "E_TRANSACTION_FAILED",
+                "transaction",
+                format!(
+                    "孤儿操作目录包含未识别文件，拒绝自动删除并保留现场: {}",
+                    dir.display()
+                ),
+            );
         }
         active.push(dir);
     }
-    let directories = active;
     let mut history_sequences = BTreeSet::new();
-    for dir in &directories {
+    for dir in &active {
         let operation = read_json_file(&dir.join("operation.json"))?;
         if let Some(sequence) = operation["history_seq"].as_u64() {
             if !history_sequences.insert(sequence) {
-                return crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", format!("history sequence 重复: {}", sequence));
+                return crate::xpkg::err_categorized(
+                    "E_TRANSACTION_FAILED",
+                    "transaction",
+                    format!("history sequence 重复: {}", sequence),
+                );
             }
         }
-        let transaction_path = dir.join("transaction.json");
-        if transaction_path.is_file() {
+        if dir.join("transaction.json").is_file() {
             Transaction::load(dir.clone())?;
         }
     }
-    for dir in directories {
+    for dir in active {
         let transaction_path = dir.join("transaction.json");
         if !transaction_path.is_file() {
             let operation = read_json_file(&dir.join("operation.json"))?;
             if operation["status"].as_str() == Some("running")
                 && !dir.join("result.json").is_file()
             {
-                // begin 在写入 operation.json 后、transaction.json 前中断：没有事务
-                // 标记也没有产品/状态变更，统一标记为中断失败并保留档案。
                 finish_interrupted_capture(&dir)?;
             }
             continue;
         }
-        Transaction::load(dir)?.recover(db)?;
+        Transaction::load(dir)?.recover_with_terminal(
+            db,
+            crate::command_stream::CommandStatus::Recovered,
+        )?;
     }
+    Ok(())
+}
+
+pub fn recover_all(db: &StateDb) -> Result<()> {
+    // A. 清理退休墓碑残留（调用方已持有状态锁）。
+    cleanup_retiring_tombstones(db)?;
+    // B. 主状态库不存在：栈空归零已完成或从未安装，属正常零态。
+    match std::fs::symlink_metadata(&db.dir) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(())
+        }
+        Err(error) => {
+            return Err(XpkgError::from_io_error(
+                "E_TRANSACTION_FAILED",
+                "transaction",
+                &error,
+            ))
+        }
+        Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_dir() => {
+            return crate::xpkg::err_categorized(
+                "E_TRANSACTION_FAILED",
+                "transaction",
+                format!("状态目录必须是真实目录: {}", db.dir.display()),
+            )
+        }
+        Ok(_) => {}
+    }
+    // C. 处理未提交 L1 running 记录（严格加载并校验 L1 记录）。
+    let records = crate::command_stream::load_l1_records(db)?;
+    for record in records.iter().filter(|record| {
+        record.status == crate::command_stream::CommandStatus::Running
+    }) {
+        let dir = db.dir.join("operations").join(&record.operate_id);
+        let transaction_path = dir.join("transaction.json");
+        if transaction_path.is_file() {
+            Transaction::load(dir)?.recover_with_terminal(
+                db,
+                crate::command_stream::CommandStatus::Recovered,
+            )?;
+        } else {
+            crate::command_stream::mark_l1_failed_or_recovered(
+                &dir,
+                crate::command_stream::CommandStatus::Recovered,
+            )?;
+            crate::atomic_fs::fsync_dir(&dir)?;
+            if dir.join("operation.json").is_file() {
+                finish_interrupted_capture_status(
+                    &dir,
+                    "recovered",
+                    "operation_recovered",
+                    "操作执行失败,已恢复到事务前状态".to_string(),
+                )?;
+            }
+        }
+    }
+    // 非 L1 捕获目录/测试合成夹具沿用原有孤儿清理与恢复逻辑。
+    process_legacy_operation_dirs(db)?;
+
+    // D. 收敛 L2 派生投影、installed 与指针。
+    let records = crate::command_stream::load_l1_records(db)?;
+    let committed_l1: Vec<&crate::command_stream::CommandRecord> = records
+        .iter()
+        .filter(|record| record.status == crate::command_stream::CommandStatus::Committed)
+        .collect();
+    let l2_expected = crate::command_stream::fold_l2(&records)?;
+    let expected_digest = crate::command_stream::l2_digest(&l2_expected)?;
+    if committed_l1.is_empty() {
+        if db.has_state() {
+            let installed = read_json_file(&db.state_file()).unwrap_or(Value::Null);
+            let has_packages = installed["packages"]
+                .as_object()
+                .is_some_and(|packages| !packages.is_empty());
+            let generation = installed["generation"].as_u64().unwrap_or(0);
+            if has_packages || generation != 0 {
+                return crate::xpkg::err_categorized(
+                    "E_STATE_FAILED",
+                    "state",
+                    format!(
+                        "状态库存在非空 installed 状态但无 committed L1 记录，拒绝静默猜测: {}",
+                        db.state_file().display()
+                    ),
+                );
+            }
+        }
+        crate::command_stream::write_l2_projection(db, &l2_expected)?;
+        remove_pointer_file(db)?;
+        return Ok(());
+    }
+    let last_c = *committed_l1.last().unwrap();
+    if last_c.l2_digest_after.as_deref() != Some(expected_digest.as_str()) {
+        return crate::xpkg::err_categorized(
+            "E_HISTORY_STATE_MISMATCH",
+            "history",
+            format!(
+                "L1 最后 committed 记录 {} 的 l2_digest_after {} 与重算 {} 不符",
+                last_c.operate_id,
+                last_c.l2_digest_after.as_deref().unwrap_or("null"),
+                expected_digest
+            ),
+        );
+    }
+    if last_c.effect_kind == crate::command_stream::EffectKind::Pop
+        && l2_expected.is_empty()
+    {
+        // §11.2 行 4：空栈 pop 已 committed 但崩在 rename 前，直接前滚完成归零。
+        retire_state_store(db)?;
+        return Ok(());
+    }
+    let projection_ok = match crate::command_stream::read_l2_projection(db) {
+        Ok(Some(stream)) => {
+            stream.blocks == l2_expected && stream.l2_digest == expected_digest
+        }
+        _ => false,
+    };
+    if !projection_ok {
+        crate::command_stream::write_l2_projection(db, &l2_expected)?;
+    }
+    if !installed_matches_committed_tip(db, last_c, &expected_digest)? {
+        restore_installed_from_committed_tip(db, last_c, &expected_digest)?;
+    }
+    let installed = read_json_file(&db.state_file())?;
+    let revision = db.revision()?;
+    if installed["source_l2_digest"].as_str() != Some(expected_digest.as_str())
+        || last_c.l2_digest_after.as_deref() != Some(expected_digest.as_str())
+        || installed["generation"].as_u64() != Some(revision)
+    {
+        return crate::xpkg::err_categorized(
+            "E_HISTORY_STATE_MISMATCH",
+            "history",
+            format!(
+                "恢复后三元摘要不一致: installed.source_l2_digest={} action-stream={} last_committed={} revision={} generation={}",
+                installed["source_l2_digest"].as_str().unwrap_or(""),
+                expected_digest,
+                last_c.l2_digest_after.as_deref().unwrap_or(""),
+                revision,
+                installed["generation"]
+            ),
+        );
+    }
+    enforce_pointer_rule_for_last_committed(db, &records, last_c)?;
     Ok(())
 }
 
@@ -2562,7 +3337,7 @@ pub fn origin_contracts_for_instances(
                 )
             })?;
         let mut contract: crate::contract::Contract =
-            serde_json::from_value(contract_value).map_err(|error| {
+            crate::schema::from_value(contract_value, "contract.json", crate::schema::contract()).map_err(|error| {
                 crate::xpkg::coded_err(
                     "E_HISTORY_MATERIAL_CORRUPT",
                     "history",
@@ -2798,6 +3573,8 @@ fn validate_operation_record_for_scan(
                 format!("operation history_seq 必须为 >0 整数: {}", dir.display()),
             ));
         }
+        crate::schema::validate_value(operation.clone(), "operation.json", crate::schema::operation())
+            .map_err(|e| pending_error(id, "operation.json", e))?;
     }
     if operation["operate_id"].as_str() != Some(id) {
         return Err(pending_error(
@@ -2868,6 +3645,8 @@ fn validate_result_record_for_scan(dir: &Path, id: &str, result: &Value) -> Resu
             format!("result status 未知 {:?}: {}", status, dir.display()),
         ));
     }
+    crate::schema::validate_value(result.clone(), "result.json", crate::schema::operation_result())
+        .map_err(|e| pending_error(id, "result.json", e))?;
     Ok(status.to_string())
 }
 
@@ -2878,7 +3657,7 @@ fn read_json_file(path: &Path) -> Result<Value> {
 /// operations 严格扫描是 pending、恢复需求和写操作门禁的唯一运行时权威。
 /// installed.json.pending_operations 永不参与此判断。
 pub fn pending_operations(db: &StateDb) -> Result<Vec<String>> {
-    let mut result = Vec::new();
+    let mut result: Vec<(u64, String)> = Vec::new();
     for dir in strict_operation_dirs(db)? {
         let id = dir
             .file_name()
@@ -2887,6 +3666,7 @@ pub fn pending_operations(db: &StateDb) -> Result<Vec<String>> {
         let operation_path = dir.join("operation.json");
         let transaction_path = dir.join("transaction.json");
         let result_path = dir.join("result.json");
+        let command_path = dir.join("command.json");
         let regular_file_state = |path: &Path, label: &str| -> Result<bool> {
             match std::fs::symlink_metadata(path) {
                 Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
@@ -2905,6 +3685,28 @@ pub fn pending_operations(db: &StateDb) -> Result<Vec<String>> {
                 )),
             }
         };
+        let legacy_seq = operation_sequence(&dir).unwrap_or(u64::MAX);
+        if regular_file_state(&command_path, "command.json")? {
+            let record = crate::command_stream::load_l1_record(&dir)
+                .map_err(|error| {
+                    pending_error(
+                        &id,
+                        "command.json",
+                        format!("L1 command 记录损坏 {}: {}", command_path.display(), error.message),
+                    )
+                })?
+                .ok_or_else(|| {
+                    pending_error(
+                        &id,
+                        "command.json",
+                        format!("L1 command 记录不可读: {}", command_path.display()),
+                    )
+                })?;
+            if record.status == crate::command_stream::CommandStatus::Running {
+                result.push((record.cmd_seq, record.operate_id));
+            }
+            continue;
+        }
         let operation_exists = regular_file_state(&operation_path, "operation.json")?;
         let transaction_exists = regular_file_state(&transaction_path, "transaction.json")?;
         let result_exists = regular_file_state(&result_path, "result.json")?;
@@ -2917,7 +3719,7 @@ pub fn pending_operations(db: &StateDb) -> Result<Vec<String>> {
                 ));
             }
             // 无 transaction 的合法初始化窗口（begin 捕获期间）继续视为 pending。
-            result.push(id);
+            result.push((legacy_seq, id));
             continue;
         }
         let operation = read_json_file(&operation_path).map_err(|error| {
@@ -2954,7 +3756,7 @@ pub fn pending_operations(db: &StateDb) -> Result<Vec<String>> {
                             ),
                         ));
                     }
-                    result.push(id);
+                    result.push((legacy_seq, id));
                 }
                 "succeeded" => {
                     if !matches!(
@@ -3050,7 +3852,7 @@ pub fn pending_operations(db: &StateDb) -> Result<Vec<String>> {
                         ));
                     }
                 }
-                result.push(id);
+                result.push((legacy_seq, id));
             }
             "committed" => {
                 if operation_status != "succeeded" {
@@ -3102,7 +3904,12 @@ pub fn pending_operations(db: &StateDb) -> Result<Vec<String>> {
             _ => {}
         }
     }
-    Ok(result)
+    result.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+    let mut seen = BTreeSet::new();
+    Ok(result
+        .into_iter()
+        .filter_map(|(_, id)| seen.insert(id.clone()).then_some(id))
+        .collect())
 }
 
 pub fn latest_result(db: &StateDb) -> Result<Value> {
@@ -3111,7 +3918,9 @@ pub fn latest_result(db: &StateDb) -> Result<Value> {
     for directory in directories {
         let operation = read_json_file(&directory.join("operation.json"))?;
         if operation["status"] == "succeeded" && directory.join("result.json").is_file() {
-            return read_json_file(&directory.join("result.json"));
+            let result = read_json_file(&directory.join("result.json"))?;
+            return crate::schema::validate_value(result, "result.json", crate::schema::operation_result())
+                .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e));
         }
     }
     crate::xpkg::err_categorized("E_TRANSACTION_FAILED", "transaction", "没有已成功的操作结果".to_string())
@@ -3196,103 +4005,79 @@ fn validate_history_plan(dir: &Path, result: &Value) -> Result<()> {
     Ok(())
 }
 
-pub fn history_list(db: &StateDb) -> Result<Vec<Value>> {
-    let mut committed: Vec<(PathBuf, Value, Value, State)> = Vec::new();
-    for dir in operation_dirs(db) {
-        let operation = read_json_file(&dir.join("operation.json"))?;
-        let result_path = dir.join("result.json");
-        if result_path.is_file() {
-            let stored_result = read_json_file(&result_path)?;
-            validate_history_plan(&dir, &stored_result)?;
+const HISTORY_KINDS: [&str; 7] = [
+    "install", "remove", "undo", "noop", "verify", "plan", "operation",
+];
+
+fn history_operation_kind(db: &StateDb, record: &crate::command_stream::CommandRecord) -> String {
+    let operation_path = db
+        .dir
+        .join("operations")
+        .join(&record.operate_id)
+        .join("operation.json");
+    let from_operation = read_json_file(&operation_path)
+        .ok()
+        .and_then(|value| value["kind"].as_str().map(str::to_string));
+    let from_command = record
+        .command
+        .get("name")
+        .and_then(Value::as_str)
+        .map(str::to_string);
+    for candidate in [from_operation, from_command].into_iter().flatten() {
+        if HISTORY_KINDS.contains(&candidate.as_str()) {
+            return candidate;
         }
-        let transaction_path = dir.join("transaction.json");
-        let transaction = if transaction_path.is_file() {
-            read_json_file(&transaction_path)?
-        } else {
-            json!({})
+    }
+    "operation".to_string()
+}
+
+pub fn history_list_value(db: &StateDb, actions: bool) -> Result<Value> {
+    let records = crate::command_stream::load_l1_records(db)?;
+    let mut operations = Vec::new();
+    for record in &records {
+        let committed = record.status == crate::command_stream::CommandStatus::Committed;
+        let status = match record.status {
+            crate::command_stream::CommandStatus::Committed => "succeeded",
+            crate::command_stream::CommandStatus::Failed => "failed",
+            crate::command_stream::CommandStatus::Recovered => "recovered",
+            crate::command_stream::CommandStatus::Running => continue,
         };
-        // History 只投影 committed 动作节点；failed/recovered 与
-        // 不参与 Action Chain 的 no-op 仅保留档案，可用 history show 查询。
-        if transaction["status"].as_str() != Some("committed") {
-            continue;
-        }
-        let after_path = dir.join("state.after.json");
-        let after_value = read_json_file(&after_path).map_err(|error| {
-            crate::xpkg::coded_err(
-                "E_HISTORY_UNRESOLVABLE",
-                "history",
-                Some("/state.after.json"),
-                format!(
-                    "committed 操作缺少可读 state.after: {}: {}",
-                    dir.display(),
-                    error
-                ),
-            )
-        })?;
-        let after = State::from_document(after_value).map_err(|error| {
-            crate::xpkg::coded_err(
-                "E_HISTORY_UNRESOLVABLE",
-                "history",
-                Some("/state.after.json"),
-                format!(
-                    "committed 操作 state.after 非法: {}: {}",
-                    dir.display(),
-                    error.message
-                ),
-            )
-        })?;
-        committed.push((dir, operation, transaction, after));
+        operations.push(crate::command_stream::OperationSummary {
+            spec: crate::xpkg::SPEC_VERSION.to_string(),
+            record_type: "operation-summary".to_string(),
+            operate_id: record.operate_id.clone(),
+            history_seq: record.cmd_seq,
+            kind: history_operation_kind(db, record),
+            status: status.to_string(),
+            effect_kind: if committed {
+                record.effect_kind.as_str().to_string()
+            } else {
+                "none".to_string()
+            },
+            l2_digest_after: record.l2_digest_after.clone(),
+        });
     }
-    // 最新有效 committed 节点的 state.after 必须与当前业务 State 一致；
-    // no-op 只记录查询档案，Undo 后不得用其旧快照覆盖有效节点。
-    if db.has_state() {
-        if let Some((latest_dir, _, _, latest_after)) = committed
-            .iter()
-            .filter(|(dir, _, _, _)| !lightweight_noop(dir))
-            .max_by_key(|(_, operation, _, _)| operation["history_seq"].as_u64().unwrap_or(0))
-        {
-            let mut current = db.load()?;
-            let mut expected = latest_after.clone();
-            // generation/updated_at/next_history_seq 是运行期计数/时间戳；
-            // 失败恢复或 Undo 删除末节点后重写它们不构成业务状态差异。
-            current.generation = 0;
-            expected.generation = 0;
-            current.updated_at = None;
-            expected.updated_at = None;
-            current.next_history_seq = 0;
-            expected.next_history_seq = 0;
-            current.pending_operations.clear();
-            expected.pending_operations.clear();
-            if current != expected {
-                return Err(crate::xpkg::coded_err(
-                    "E_HISTORY_STATE_MISMATCH",
-                    "history",
-                    Some("/state.after.json"),
-                    format!(
-                        "最新 committed 操作 {} 的 state.after 与当前 State 不一致（fail-closed）",
-                        latest_dir.display()
-                    ),
-                ));
-            }
+    let document = if actions {
+        let blocks = crate::command_stream::fold_l1_from_disk(db)?;
+        let l2_digest = crate::command_stream::l2_digest(&blocks)?;
+        crate::command_stream::HistoryListDocument {
+            spec: crate::xpkg::SPEC_VERSION.to_string(),
+            record_type: "history-list".to_string(),
+            operations: Vec::new(),
+            blocks: Some(blocks),
+            l2_digest: Some(l2_digest),
         }
-    }
-    let mut result = Vec::new();
-    for (dir, operation, transaction, _) in committed {
-        if lightweight_noop(&dir) {
-            continue;
+    } else {
+        crate::command_stream::HistoryListDocument {
+            spec: crate::xpkg::SPEC_VERSION.to_string(),
+            record_type: "history-list".to_string(),
+            operations,
+            blocks: None,
+            l2_digest: None,
         }
-        result.push(json!({
-            "spec": crate::xpkg::SPEC_VERSION,
-            "type": "operation-summary",
-            "operate_id": dir.file_name().unwrap().to_string_lossy(),
-            "history_seq": operation["history_seq"],
-            "kind": operation["kind"],
-            "source": operation["source"],
-            "status": operation["status"],
-            "completed": transaction["completed"],
-        }));
-    }
-    Ok(result)
+    };
+    crate::schema::to_value(&document, "history-list", crate::schema::history_list())
+        .map_err(|message| crate::xpkg::XpkgError::new_categorized("E_HISTORY_UNRESOLVABLE", "history", format!("history-list 不符合 Schema: {}", message)))
 }
 
 fn history_dir(db: &StateDb, id: &str) -> Result<PathBuf> {
@@ -3315,16 +4100,51 @@ fn history_dir(db: &StateDb, id: &str) -> Result<PathBuf> {
 
 pub fn history_show(db: &StateDb, id: &str) -> Result<Value> {
     let dir = history_dir(db, id)?;
-    let operation = read_json_file(&dir.join("operation.json"))?;
+    let operation = if dir.join("operation.json").is_file() {
+        read_json_file(&dir.join("operation.json"))?
+    } else if dir.join("command.json").is_file() {
+        let record = crate::command_stream::load_l1_record(&dir)?
+            .ok_or_else(|| {
+                crate::xpkg::XpkgError::new_categorized(
+                    "E_TRANSACTION_FAILED",
+                    "transaction",
+                    format!("操作历史缺少 command.json/operation.json: {}", dir.display()),
+                )
+            })?;
+        let status = match record.status {
+            crate::command_stream::CommandStatus::Committed => "succeeded",
+            crate::command_stream::CommandStatus::Failed => "failed",
+            crate::command_stream::CommandStatus::Recovered => "recovered",
+            crate::command_stream::CommandStatus::Running => "running",
+        };
+        json!({
+            "spec": crate::xpkg::SPEC_VERSION,
+            "type": "operation",
+            "operate_id": record.operate_id,
+            "history_seq": record.cmd_seq,
+            "kind": history_operation_kind(db, &record),
+            "status": status,
+            "stage": "finished",
+            "command": record.command,
+        })
+    } else {
+        read_json_file(&dir.join("operation.json"))?
+    };
+    let operation = validate_operation_value(operation)?;
     let result_path = dir.join("result.json");
     let result = if result_path.is_file() {
-        read_json_file(&result_path)?
+        let value = read_json_file(&result_path)?;
+        crate::schema::validate_value(value, "result.json", crate::schema::operation_result())
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?
     } else {
         json!({})
     };
     let transaction_path = dir.join("transaction.json");
     let transaction = if transaction_path.is_file() {
-        read_json_file(&transaction_path)?
+        let value = read_json_file(&transaction_path)?;
+        crate::schema::transaction().validate(&value)
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", format!("transaction.json Schema 校验失败: {e}")))?;
+        value
     } else {
         json!({})
     };
@@ -3351,7 +4171,10 @@ pub fn history_show(db: &StateDb, id: &str) -> Result<Value> {
     }
     let mut packages = Vec::new();
     for path in recovery_names(&dir) {
-        packages.push(read_json_file(&path)?);
+        let value = read_json_file(&path)?;
+        let value = crate::schema::validate_value(value, "package-change.json", crate::schema::package_change())
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?;
+        packages.push(value);
     }
     let mut bindings = Vec::new();
     for path in std::fs::read_dir(dir.join("bindings"))
@@ -3359,7 +4182,10 @@ pub fn history_show(db: &StateDb, id: &str) -> Result<Value> {
         .flatten()
         .flatten()
     {
-        bindings.push(read_json_file(&path.path())?);
+        let value = read_json_file(&path.path())?;
+        let value = crate::schema::validate_value(value, "binding-change", crate::schema::binding_change())
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_TRANSACTION_FAILED", "transaction", e))?;
+        bindings.push(value);
     }
     Ok(json!({
         "spec": crate::xpkg::SPEC_VERSION,
@@ -3560,5 +4386,496 @@ mod tests {
         assert_eq!(transaction["status"], "recovered");
         assert_eq!(db.revision().unwrap(), 0);
         assert!(db.load().unwrap().packages.is_empty());
+    }
+
+    fn running_record(cmd_seq: u64, operate_id: &str) -> crate::command_stream::CommandRecord {
+        crate::command_stream::CommandRecord {
+            spec: "xpn/4".to_string(),
+            kind: "command-record".to_string(),
+            cmd_seq,
+            operate_id: operate_id.to_string(),
+            transaction_id: operate_id.to_string(),
+            command: json!({"name": "install"}),
+            status: crate::command_stream::CommandStatus::Running,
+            effect_kind: crate::command_stream::EffectKind::NoneEffect,
+            l2_block: None,
+            l2_digest_after: None,
+            state_digest_after: None,
+            created_at: "2026-12-11T00:00:00Z".to_string(),
+        }
+    }
+
+    fn synthetic_block(
+        cmd_seq: u64,
+        operate_id: &str,
+        kind: &str,
+        instances: &[&str],
+    ) -> crate::command_stream::L2Block {
+        crate::command_stream::L2Block {
+            block_id: format!("blk-{cmd_seq}"),
+            origin_cmd_seq: cmd_seq,
+            origin_operate_id: operate_id.to_string(),
+            kind: kind.to_string(),
+            actions: instances
+                .iter()
+                .map(|instance| crate::command_stream::L2Action {
+                    instance_id: (*instance).to_string(),
+                    action: if kind == "remove" { "remove" } else { "install" }.to_string(),
+                    version: "0.1.0".to_string(),
+                    strategy: "tar".to_string(),
+                })
+                .collect(),
+            target_instances: instances
+                .iter()
+                .map(|instance| (*instance).to_string())
+                .collect(),
+            metadata: json!({}),
+            input_sha256: "a".repeat(64),
+        }
+    }
+
+    fn synthetic_pointer(db: &StateDb, operate_id: &str, installed_sha: &str) -> Value {
+        let operation_path = db
+            .dir
+            .join("operations")
+            .join(operate_id)
+            .join("operation.json");
+        let operation = read_json_file(&operation_path).unwrap();
+        let output = json!({
+            "installed": db.dir.join("installed.json"),
+            "sha256": installed_sha,
+        });
+        json!({
+            "operate_id": operate_id,
+            "parent_operate_id": Value::Null,
+            "status": "succeeded",
+            "operation": operation_path,
+            "record": {
+                "spec": "xpn/4",
+                "type": "install-operation",
+                "operate_id": operate_id,
+                "status": "succeeded",
+                "stage": "finished",
+                "input": {
+                    "kind": operation["kind"],
+                    "source": operation["source"],
+                    "command": operation["command"],
+                },
+                "output": output,
+                "error": Value::Null,
+            },
+            "output": output,
+        })
+    }
+
+    fn commit_synthetic_install(
+        db: &StateDb,
+        state: &mut State,
+        instances: &[&str],
+        with_pointer: bool,
+    ) -> String {
+        let mut tx = Transaction::begin_with_kind(db, state, "install").unwrap();
+        let tx_id = tx.id().to_string();
+        let cmd_seq = crate::command_stream::load_l1_record(tx.dir())
+            .unwrap()
+            .unwrap()
+            .cmd_seq;
+        let block = synthetic_block(cmd_seq, &tx_id, "install", instances);
+        let mut candidate = crate::command_stream::fold_l1_from_disk(db).unwrap();
+        candidate.push(block.clone());
+        db.stamp_commit_state(state).unwrap();
+        let pointer = if with_pointer {
+            let after_value = crate::installed::build_installed_state_value(db, state, state.generation, &candidate).unwrap();
+            let mut bytes = serde_json::to_vec_pretty(&after_value).unwrap();
+            bytes.push(b'\n');
+            let sha = crate::xpkg::sha256_bytes(&bytes);
+            Some(synthetic_pointer(db, &tx_id, &sha))
+        } else {
+            None
+        };
+        tx.set_l2_commit(
+            crate::command_stream::EffectKind::Push,
+            Some(block),
+            candidate,
+        )
+        .unwrap();
+        match pointer {
+            Some(pointer) => tx
+                .commit_with_success(state, db, &db.dir.join("successful-install.json"), pointer)
+                .unwrap(),
+            None => tx.commit(state, db).unwrap(),
+        }
+        tx_id
+    }
+
+    fn commit_synthetic_nonempty_undo(db: &StateDb, state: &mut State) -> String {
+        let mut tx = Transaction::begin_with_kind(db, state, "undo").unwrap();
+        let tx_id = tx.id().to_string();
+        let before = crate::command_stream::fold_l1_from_disk(db).unwrap();
+        assert!(!before.is_empty());
+        let after = before[..before.len() - 1].to_vec();
+        db.stamp_commit_state(state).unwrap();
+        tx.set_l2_commit(crate::command_stream::EffectKind::Pop, None, after)
+            .unwrap();
+        tx.commit(state, db).unwrap();
+        tx_id
+    }
+
+    fn commit_synthetic_pop_to_empty(db: &StateDb, state: &mut State) -> String {
+        let mut tx = Transaction::begin_with_kind(db, state, "undo").unwrap();
+        let tx_id = tx.id().to_string();
+        let before = crate::command_stream::fold_l1_from_disk(db).unwrap();
+        assert!(!before.is_empty());
+        db.stamp_commit_state(state).unwrap();
+        tx.set_l2_commit(crate::command_stream::EffectKind::Pop, None, Vec::new())
+            .unwrap();
+        tx.commit(state, db).unwrap();
+        tx_id
+    }
+
+    fn file_snapshot(paths: &[PathBuf]) -> Vec<(PathBuf, Option<String>)> {
+        paths
+            .iter()
+            .map(|path| {
+                let digest = if path.is_file() {
+                    Some(crate::xpkg::sha256_file(path).unwrap())
+                } else {
+                    None
+                };
+                (path.clone(), digest)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn recover_all_rolls_back_l1_running_with_transaction_meta_committed() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = StateDb::at(temp.path());
+        db.ensure_dir().unwrap();
+        let mut state = State::default();
+        state.root = Some(temp.path().to_string_lossy().to_string());
+        let first_install = commit_synthetic_install(&db, &mut state, &[], false);
+        let before_installed = std::fs::read(db.state_file()).unwrap();
+        let before_meta = std::fs::read(db.dir.join("state-meta.json")).unwrap();
+        let file = db.install_root().join("share/x.txt");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "old").unwrap();
+
+        let mut tx = Transaction::begin_with_kind(&db, &state, "install").unwrap();
+        tx.record_overwrite(&file, true).unwrap();
+        std::fs::write(&file, "new").unwrap();
+        db.set_revision(2).unwrap();
+        let mut after = read_json_file(&db.state_file()).unwrap();
+        after["generation"] = json!(2);
+        crate::action::write_json_atomic(&db.state_file(), &after).unwrap();
+        tx.write_committed_meta().unwrap();
+        write_operation_status(&tx.dir, "succeeded", &mut tx.sync).unwrap();
+        tx.sync_all().unwrap();
+        let op_dir = tx.dir.clone();
+        let record = crate::command_stream::load_l1_record(&op_dir).unwrap().unwrap();
+        assert_eq!(record.status, crate::command_stream::CommandStatus::Running);
+        assert_eq!(
+            pending_operations(&db).unwrap(),
+            vec![op_dir.file_name().unwrap().to_string_lossy().to_string()]
+        );
+
+        recover_all(&db).unwrap();
+        assert!(pending_operations(&db).unwrap().is_empty());
+        assert_eq!(std::fs::read(&file).unwrap(), b"old");
+        assert_eq!(std::fs::read(db.state_file()).unwrap(), before_installed);
+        assert_eq!(std::fs::read(db.dir.join("state-meta.json")).unwrap(), before_meta);
+        assert_eq!(db.revision().unwrap(), 1);
+        let record = crate::command_stream::load_l1_record(&op_dir).unwrap().unwrap();
+        assert_eq!(record.status, crate::command_stream::CommandStatus::Recovered);
+        assert_eq!(record.effect_kind, crate::command_stream::EffectKind::NoneEffect);
+        assert!(record.l2_block.is_none());
+        assert!(record.l2_digest_after.is_none());
+        assert!(record.state_digest_after.is_none());
+        let stream = crate::command_stream::read_l2_projection(&db).unwrap().unwrap();
+        let folded = crate::command_stream::fold_l1_from_disk(&db).unwrap();
+        assert_eq!(stream.blocks, folded);
+        assert_eq!(stream.blocks.len(), 1);
+        let installed = read_json_file(&db.state_file()).unwrap();
+        assert_eq!(installed["source_l2_digest"], json!(stream.l2_digest));
+        assert_eq!(installed["generation"].as_u64(), Some(db.revision().unwrap()));
+        assert_eq!(
+            crate::command_stream::load_l1_record(&db.dir.join("operations").join(&first_install))
+                .unwrap()
+                .unwrap()
+                .status,
+            crate::command_stream::CommandStatus::Committed
+        );
+
+        let watch = vec![
+            db.state_file(),
+            db.dir.join("state-meta.json"),
+            db.dir.join("action-stream.json"),
+            db.state_file().with_file_name("state-revision"),
+            op_dir.join("command.json"),
+            op_dir.join("transaction.json"),
+            op_dir.join("operation.json"),
+            op_dir.join("result.json"),
+        ];
+        let snapshot = file_snapshot(&watch);
+        recover_all(&db).unwrap();
+        assert_eq!(file_snapshot(&watch), snapshot);
+    }
+
+    #[test]
+    fn recover_all_rebuilds_committed_projection_and_enforces_pointer_rules() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = StateDb::at(temp.path());
+        db.ensure_dir().unwrap();
+        let mut state = State::default();
+        state.root = Some(temp.path().to_string_lossy().to_string());
+        let op1 = commit_synthetic_install(&db, &mut state, &["package:a#default"], true);
+        let op2 = commit_synthetic_install(&db, &mut state, &["package:b#default"], true);
+        assert!(db.dir.join("successful-install.json").is_file());
+        let undo_id = commit_synthetic_nonempty_undo(&db, &mut state);
+        let pointer_path = db.dir.join("successful-install.json");
+        assert!(!pointer_path.exists());
+        let operations = db.dir.join("operations");
+        let dirs_before: BTreeSet<String> = std::fs::read_dir(&operations)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(dirs_before.len(), 3);
+        assert!(dirs_before.contains(&op1));
+        assert!(dirs_before.contains(&op2));
+        assert!(dirs_before.contains(&undo_id));
+
+        let archived = operations
+            .join(&op2)
+            .join("successful-install.after.json");
+        std::fs::copy(&archived, &pointer_path).unwrap();
+        crate::action::write_json_atomic(
+            &db.dir.join("action-stream.json"),
+            &json!({
+                "format_version": 1,
+                "blocks": [],
+                "l2_digest": format!("sha256:{}", "0".repeat(64))
+            }),
+        )
+        .unwrap();
+        recover_all(&db).unwrap();
+        assert!(!pointer_path.exists());
+        let stream = crate::command_stream::read_l2_projection(&db).unwrap().unwrap();
+        let folded = crate::command_stream::fold_l1_from_disk(&db).unwrap();
+        assert_eq!(folded.len(), 1);
+        assert_eq!(stream.blocks, folded);
+        let installed = read_json_file(&db.state_file()).unwrap();
+        assert_eq!(installed["source_l2_digest"], json!(stream.l2_digest));
+        assert_eq!(installed["generation"].as_u64(), Some(db.revision().unwrap()));
+        let dirs_after: BTreeSet<String> = std::fs::read_dir(&operations)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(dirs_after, dirs_before);
+
+        let watch = vec![
+            db.state_file(),
+            db.dir.join("state-meta.json"),
+            db.dir.join("action-stream.json"),
+            pointer_path.clone(),
+        ];
+        let snapshot = file_snapshot(&watch);
+        recover_all(&db).unwrap();
+        assert_eq!(file_snapshot(&watch), snapshot);
+        assert!(!pointer_path.exists());
+
+        let op3 = commit_synthetic_install(&db, &mut state, &["package:c#default"], true);
+        assert!(pointer_path.is_file());
+        let pointer = read_json_file(&pointer_path).unwrap();
+        crate::action::validate_pointer_value(&pointer).unwrap();
+        assert_eq!(pointer["operate_id"], json!(op3));
+        assert_eq!(
+            pointer["output"]["sha256"].as_str(),
+            Some(crate::xpkg::sha256_file(&db.state_file()).unwrap().as_str())
+        );
+    }
+
+    #[test]
+    fn recover_all_retires_committed_empty_stack_epoch_atomically() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = StateDb::at(temp.path());
+        db.ensure_dir().unwrap();
+        let mut state = State::default();
+        state.root = Some(temp.path().to_string_lossy().to_string());
+        commit_synthetic_install(&db, &mut state, &["package:a#default"], true);
+        commit_synthetic_pop_to_empty(&db, &mut state);
+        let records = crate::command_stream::load_l1_records(&db).unwrap();
+        let last = records.last().unwrap();
+        assert_eq!(last.status, crate::command_stream::CommandStatus::Committed);
+        assert_eq!(last.effect_kind, crate::command_stream::EffectKind::Pop);
+        let expected_empty = crate::command_stream::l2_digest(&[]).unwrap();
+        assert_eq!(last.l2_digest_after.as_deref(), Some(expected_empty.as_str()));
+        assert!(db.dir.is_dir());
+
+        recover_all(&db).unwrap();
+        assert!(!db.dir.exists());
+        let leftovers: Vec<_> = std::fs::read_dir(temp.path())
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.contains(".retiring-"))
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+        recover_all(&db).unwrap();
+        assert!(!db.dir.exists());
+        let error = crate::transition::undo_last(&db, None, false).unwrap_err();
+        assert!(error.message.contains("没有可撤销"), "{}", error.message);
+        assert!(!db.dir.exists());
+        assert!(!temp.path().join(".xpn").exists());
+    }
+
+    #[test]
+    fn recover_all_cleans_stale_retiring_tombstones_in_both_states() {
+        let temp = tempfile::tempdir().unwrap();
+        let db = StateDb::at(temp.path());
+        let tomb = temp.path().join(".xpn.retiring-999");
+        std::fs::create_dir_all(tomb.join("junk")).unwrap();
+        std::fs::write(tomb.join("junk/data"), "x").unwrap();
+        recover_all(&db).unwrap();
+        assert!(!tomb.exists());
+        assert!(!db.dir.exists());
+
+        let temp2 = tempfile::tempdir().unwrap();
+        let db2 = StateDb::at(temp2.path());
+        db2.ensure_dir().unwrap();
+        let tomb2 = temp2.path().join(".xpn.retiring-999");
+        std::fs::create_dir_all(tomb2.join("junk")).unwrap();
+        std::fs::write(tomb2.join("junk/data"), "x").unwrap();
+        recover_all(&db2).unwrap();
+        assert!(!tomb2.exists());
+        assert!(db2.dir.is_dir());
+        assert!(db2.dir.join("action-stream.json").is_file());
+    }
+
+    #[test]
+    fn multi_instance_l2_block_pops_as_a_whole_and_digest_tracks_prefix() {
+        let b1 = synthetic_block(
+            1,
+            "op-1",
+            "install",
+            &["package:a#default", "package:b#default"],
+        );
+        let b2 = synthetic_block(2, "op-2", "remove", &["package:a#default"]);
+        let mut records = vec![
+            {
+                let mut rec = running_record(1, "op-1");
+                rec.status = crate::command_stream::CommandStatus::Committed;
+                rec.effect_kind = crate::command_stream::EffectKind::Push;
+                rec.l2_block = Some(b1.clone());
+                rec.l2_digest_after = Some(crate::command_stream::l2_digest(&[b1.clone()]).unwrap());
+                rec.state_digest_after = Some(format!("sha256:{}", "c".repeat(64)));
+                rec
+            },
+            {
+                let mut rec = running_record(2, "op-2");
+                rec.status = crate::command_stream::CommandStatus::Committed;
+                rec.effect_kind = crate::command_stream::EffectKind::Push;
+                rec.l2_block = Some(b2.clone());
+                rec.l2_digest_after = Some(
+                    crate::command_stream::l2_digest(&[b1.clone(), b2.clone()]).unwrap(),
+                );
+                rec.state_digest_after = Some(format!("sha256:{}", "d".repeat(64)));
+                rec
+            },
+            {
+                let mut rec = running_record(3, "op-3");
+                rec.status = crate::command_stream::CommandStatus::Committed;
+                rec.effect_kind = crate::command_stream::EffectKind::Pop;
+                rec.l2_block = None;
+                rec.l2_digest_after = Some(crate::command_stream::l2_digest(&[b1.clone()]).unwrap());
+                rec.state_digest_after = Some(format!("sha256:{}", "e".repeat(64)));
+                rec
+            },
+            {
+                let mut rec = running_record(4, "op-4");
+                rec.status = crate::command_stream::CommandStatus::Committed;
+                rec.effect_kind = crate::command_stream::EffectKind::Pop;
+                rec.l2_block = None;
+                rec.l2_digest_after = Some(crate::command_stream::l2_digest(&[]).unwrap());
+                rec.state_digest_after = Some(format!("sha256:{}", "f".repeat(64)));
+                rec
+            },
+        ];
+        records.sort_by_key(|record| record.cmd_seq);
+        let full = crate::command_stream::fold_l2(&records).unwrap();
+        assert!(full.is_empty());
+        let after_first = crate::command_stream::fold_l2(&records[..1]).unwrap();
+        assert_eq!(after_first.len(), 1);
+        assert_eq!(after_first[0].actions.len(), 2);
+        let after_pop_one = crate::command_stream::fold_l2(&records[..3]).unwrap();
+        assert_eq!(after_pop_one, vec![b1]);
+    }
+
+    #[test]
+    fn history_list_views_and_show_fallback_follow_l1_l2_contract() {
+        let temp = tempfile::tempdir().unwrap();
+        let empty_root = temp.path().join("empty-root");
+        let empty_db = StateDb::at(&empty_root);
+        let list = history_list_value(&empty_db, false).unwrap();
+        assert_eq!(list["operations"], json!([]));
+        assert!(crate::schema::history_list().validate(&list).is_ok());
+        let actions = history_list_value(&empty_db, true).unwrap();
+        assert_eq!(actions["operations"], json!([]));
+        assert_eq!(actions["blocks"], json!([]));
+        assert_eq!(
+            actions["l2_digest"],
+            json!(crate::command_stream::l2_digest(&[]).unwrap())
+        );
+        assert!(crate::schema::history_list().validate(&actions).is_ok());
+        assert!(!empty_db.dir.exists());
+
+        let root = temp.path().join("root");
+        let db = StateDb::at(&root);
+        db.ensure_dir().unwrap();
+        let mut state = State::default();
+        state.root = Some(root.to_string_lossy().to_string());
+        let op1 = commit_synthetic_install(&db, &mut state, &["package:a#default"], true);
+        let op2 = commit_synthetic_install(&db, &mut state, &["package:b#default"], true);
+        commit_synthetic_nonempty_undo(&db, &mut state);
+
+        let list = history_list_value(&db, false).unwrap();
+        let items = list["operations"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        for item in items {
+            let keys: BTreeSet<&str> = item.as_object().unwrap().keys().map(String::as_str).collect();
+            assert_eq!(
+                keys,
+                ["effect_kind", "history_seq", "kind", "l2_digest_after", "operate_id", "spec", "status", "type"]
+                    .into_iter()
+                    .collect()
+            );
+        }
+        assert_eq!(items[0]["operate_id"], json!(op1));
+        assert_eq!(items[1]["operate_id"], json!(op2));
+        assert_eq!(items[0]["status"], json!("succeeded"));
+        assert_eq!(items[0]["effect_kind"], json!("push"));
+        assert_eq!(items[2]["kind"], json!("undo"));
+        assert_eq!(items[2]["effect_kind"], json!("pop"));
+
+        let actions = history_list_value(&db, true).unwrap();
+        assert_eq!(actions["operations"], json!([]));
+        let blocks = actions["blocks"].as_array().unwrap();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0]["origin_operate_id"], json!(op1));
+        assert_eq!(
+            actions["l2_digest"],
+            json!(read_json_file(&db.dir.join("action-stream.json")).unwrap()["l2_digest"].as_str().unwrap())
+        );
+
+        let undo_id = items[2]["operate_id"].as_str().unwrap().to_string();
+        let undo_dir = db.dir.join("operations").join(&undo_id);
+        std::fs::remove_file(undo_dir.join("operation.json")).unwrap();
+        let shown = history_show(&db, &undo_id).unwrap();
+        assert_eq!(shown["type"], json!("history"));
+        assert_eq!(shown["operation"]["operate_id"], json!(undo_id));
+        assert_eq!(shown["operation"]["kind"], json!("undo"));
+        assert_eq!(shown["operation"]["status"], json!("succeeded"));
+        assert!(shown.get("command").is_none());
     }
 }

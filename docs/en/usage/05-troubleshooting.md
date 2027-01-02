@@ -11,7 +11,7 @@
 
 ## 2. File format/protocol errors
 
-- Only `spec=xpn/4`, `zxp/4`, `xpse/4` and the 38 v4 Schemas are accepted; old protocols/old containers/old signature formats/unknown fields/duplicate JSON keys are all rejected.
+- Only `spec=xpn/4`, `zxp/4`, `xpse/4` and the 43 v4 Schemas are accepted; old protocols/old containers/old signature formats/unknown fields/duplicate JSON keys are all rejected.
 - In `xpkg.json`, `type` must be `xpkg`, `pkg_type` is required (`shared_library|static_library|executable|ros|resource|meta`); `version` is `x.y.z`; illegal fields/paths/links are rejected directly.
 - Validate Schema: field constraints follow `docs/schemas/*.v4.schema.json`; any JSON Schema Draft-07 validator (such as the Python `jsonschema` library) can validate JSON documents.
 

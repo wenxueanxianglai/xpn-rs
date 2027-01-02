@@ -22,11 +22,14 @@ fn read_hashes(package: &Path) -> Result<Value> {
         .by_name(".xpn/hashes.json")
         .map_err(|_| XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", format!("包内缺少 hashes: {}", package.display())))?;
     let data = crate::xpkg::read_member_limited(&mut member, crate::xpkg::MAX_METADATA_SIZE)?;
-    crate::json_io::parse_strict_json(
+    let value = crate::json_io::parse_strict_json(
         &data,
         &format!("包内 .xpn/hashes.json: {}", package.display()),
     )
-    .map_err(|error| XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", error.to_string()))
+    .map_err(|error| XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", error.to_string()))?;
+    crate::internal_schema::payload_hashes().validate(&value)
+        .map_err(|error| crate::xpkg::XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", format!("包内 hashes Schema 非法: {error}")))?;
+    Ok(value)
 }
 
 pub fn has_embedded_profile(xpse: &Path) -> Result<bool> {
@@ -104,8 +107,7 @@ fn verify_contract(
     }
     let contract_value =
         crate::json_io::read_strict_json_for(&path, "E_BUNDLE_FAILED", "bundle")?;
-    let mut contract: crate::contract::Contract = serde_json::from_value(contract_value)
-        .map_err(|e| XpkgError::io_categorized("E_BUNDLE_FAILED", "bundle", &e, format!("contract.json 非法: {}", e)))?;
+    let mut contract: crate::contract::Contract = crate::contract::from_schema_value(contract_value, "E_BUNDLE_FAILED", "bundle")?;
     contract.validate()?;
     let stored = contract.digest.clone();
     contract.recompute_digest()?;
@@ -194,22 +196,21 @@ pub fn default_output(
     } else {
         media_dir.join("xp_lock.json")
     };
-    let lock = crate::action::read_json(&lock_path)?;
+    let lock = crate::resolve::load_lock(&lock_path, "E_BUNDLE_FAILED", "bundle")?;
     let index = load_index(media_dir)?;
     let entries = selected_entries_with_ids(&index, &lock)?;
     let (profile, _, _) = prepare_profile(profile_path, profile_builtin)?;
     let mut architectures = Vec::new();
     for (_, entry) in entries {
-        if entry.arch != "all" {
-            architectures.push(entry.arch);
-        }
+        architectures.push(entry.arch);
     }
     let first = architectures.first().cloned();
     if architectures.iter().any(|arch| Some(arch.clone()) != first) {
         return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", "同一介质包含不兼容架构，无法确定默认输出名".to_string());
     }
-    let arch = first.as_deref().unwrap_or("all");
-    let name = match lock.get("release") {
+    let fallback_arch = crate::pack::host_arch();
+    let arch = first.as_deref().unwrap_or(fallback_arch.as_str());
+    let name = match lock.release.as_ref() {
         Some(release) => media_filename(
             release["name"].as_str().unwrap_or("media"),
             &profile.name,
@@ -320,13 +321,12 @@ fn run_bundle_inner(
     if !lock_path.is_file() {
         return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", "介质缺少 xp_lock.json;请先执行 xpn resolve".to_string());
     }
-    let lock = crate::action::read_json(lock_path)?;
-    if !crate::xpkg::spec_supported(index["spec"].as_str().unwrap_or(""))
-        || !crate::xpkg::spec_supported(lock["spec"].as_str().unwrap_or(""))
+    let lock = crate::resolve::load_lock(lock_path, "E_BUNDLE_FAILED", "bundle")?;
+    if !crate::xpkg::spec_supported(&index.spec) || !crate::xpkg::spec_supported(&lock.spec)
     {
         return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", "index/lock spec 版本不符".to_string());
     }
-    if lock.get("release").is_some() && index.get("release") != lock.get("release") {
+    if lock.release.is_some() && index.release != lock.release {
         return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", "index 与 lock 的 release 宣称不一致".to_string());
     }
     let entries = selected_entries_with_ids(&index, &lock)?;
@@ -341,8 +341,7 @@ fn run_bundle_inner(
     )?;
     let contract_value =
         crate::json_io::read_strict_json_for(&contract_path, "E_BUNDLE_FAILED", "bundle")?;
-    let contract: crate::contract::Contract = serde_json::from_value(contract_value)
-        .map_err(|e| XpkgError::io_categorized("E_BUNDLE_FAILED", "bundle", &e, format!("contract.json 非法: {}", e)))?;
+    let contract: crate::contract::Contract = crate::contract::from_schema_value(contract_value, "E_BUNDLE_FAILED", "bundle")?;
     let mut manifest_packages = Vec::new();
     for (instance_id, entry) in &entries {
         let package = source_package_path(media_dir, entry, &index)?;
@@ -364,6 +363,8 @@ fn run_bundle_inner(
         "contract": {"sha256": sha256_file(&contract_path)?, "digest": contract.digest},
         "packages": manifest_packages,
     });
+    let media_manifest = crate::schema::validate_value(media_manifest, "media.json", crate::schema::media())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", e))?;
 
     let archive_stage = tempfile::tempdir_in(media_dir).map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?;
     let mut members = Vec::new();
@@ -419,8 +420,8 @@ fn run_bundle_inner(
     }
 
     let mut archived_operation_ids = std::collections::BTreeSet::new();
-    let index_pointer = if lock["index_operation"].is_object() {
-        lock["index_operation"].clone()
+    let index_pointer = if lock.index_operation.as_ref().is_some_and(|value| value.is_object()) {
+        lock.index_operation.clone().unwrap_or(Value::Null)
     } else {
         let path = media_dir.join("successful-index.json");
         if path.is_file() {
@@ -532,21 +533,18 @@ fn run_bundle_inner(
             }
         }
     }
-    let concrete: Vec<&str> = architectures
-        .iter()
-        .map(String::as_str)
-        .filter(|arch| *arch != "all")
-        .collect();
+    let concrete: Vec<&str> = architectures.iter().map(String::as_str).collect();
     let first = concrete.first().copied();
     if concrete.iter().any(|arch| Some(*arch) != first) {
         return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", format!("同一介质包含不兼容架构: {:?}", architectures));
     }
-    let arch = first.unwrap_or("all");
+    let fallback_arch = crate::pack::host_arch();
+    let arch = first.unwrap_or(fallback_arch.as_str());
 
     let out = match out_file {
         Some(path) => path.to_path_buf(),
         None => {
-            let name = match lock.get("release") {
+            let name = match lock.release.as_ref() {
                 Some(release) => media_filename(
                     release["name"].as_str().unwrap_or("media"),
                     &profile.name,
@@ -614,6 +612,9 @@ fn run_bundle_inner(
         "record": internal_record,
         "output": {"xpse": final_out},
     });
+    crate::schema::action_operation().validate(&internal_record)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", format!("内嵌 operation.json Schema 非法: {e}")))?;
+    crate::action::validate_pointer_value(&internal_pointer)?;
     zip.start_file(
         format!("operations/{}/operation.json", operation_id),
         options.unix_permissions(0o644),
@@ -719,6 +720,8 @@ fn recover_unpack_output(out_dir: &Path) -> Result<()> {
     {
         return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", "解包恢复记录包含未知字段".to_string());
     }
+    crate::internal_schema::unpack_publication().validate(&value)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", format!("解包恢复记录 Schema 非法: {e}")))?;
     let backup = PathBuf::from(value["backup"].as_str().unwrap_or(""));
     let expected_parent = out_dir.parent().unwrap_or_else(|| Path::new("."));
     let expected_prefix = out_dir
@@ -759,61 +762,6 @@ fn recover_unpack_output(out_dir: &Path) -> Result<()> {
     }
     crate::atomic_fs::remove_file_synced(&journal)?;
     Ok(())
-}
-
-fn extract(
-    archive_path: &Path,
-    out_dir: &Path,
-    force: bool,
-    container: Container,
-) -> Result<usize> {
-    if out_dir == Path::new("/") {
-        return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", "解包输出不能是文件系统根目录".to_string());
-    }
-    if let Some(parent) = out_dir.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?;
-    }
-    let _lock = crate::lock::FileLock::acquire(
-        &out_dir.with_extension("xpn-unpack.lock"),
-        crate::lock::LockKind::Action,
-    )?;
-    recover_unpack_output(out_dir)?;
-    if out_dir.exists() {
-        if !out_dir.is_dir() {
-            return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", format!("解包输出不是目录: {}", out_dir.display()));
-        }
-        if out_dir
-            .read_dir()
-            .map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?
-            .next()
-            .is_some()
-            && !force
-        {
-            return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", format!(
-                "目标目录已存在且非空: {}(用 --overwrite 原子替换)",
-                out_dir.display()
-            ));
-        }
-    }
-    let file = std::fs::File::open(archive_path).map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?;
-    check_container_comment(archive.comment(), container, archive_path)?;
-    crate::xpkg::validate_zip_archive(&mut archive, archive_path)?;
-    let parent = out_dir.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(parent).map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?;
-    let work = tempfile::tempdir_in(parent).map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?;
-    let extracted = work.path().join("content");
-    std::fs::create_dir_all(&extracted).map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?;
-    let count = crate::xpkg::extract_zip_archive(&mut archive, archive_path, &extracted)?;
-    if out_dir.exists() {
-        atomic_exchange(out_dir, &extracted)?;
-    } else {
-        std::fs::rename(&extracted, out_dir).map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?;
-    }
-    if let Some(parent) = out_dir.parent() {
-        crate::atomic_fs::fsync_dir(parent)?;
-    }
-    Ok(count)
 }
 
 #[derive(Debug, Clone)]
@@ -1108,10 +1056,8 @@ pub fn verify_detached_signature(xpse: &Path, trust: &crate::sign::Trust) -> Res
         }
         return Ok(None);
     }
-    let metadata: Value = serde_json::from_str(
-        &std::fs::read_to_string(&sidecar).map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?,
-    )
-    .map_err(|e| XpkgError::io_categorized("E_BUNDLE_FAILED", "bundle", &e, format!("签名元数据非法: {}", e)))?;
+    let (metadata, _sidecar_bytes) = crate::json_io::read_strict_json_and_bytes_for(&sidecar, "E_BUNDLE_FAILED", "bundle")
+        .map_err(|e| XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", format!("签名元数据非法: {}", e.message)))?;
     if metadata["spec"].as_str() != Some(crate::sign::SIGN_SPEC)
         || metadata["type"] != "signature"
         || metadata.get("subject").is_none()
@@ -1120,51 +1066,6 @@ pub fn verify_detached_signature(xpse: &Path, trust: &crate::sign::Trust) -> Res
     }
     let audit = crate::sign::verify_media(xpse, &metadata, trust)?;
     Ok(Some(audit))
-}
-
-#[allow(dead_code)]
-pub fn run_unbundle(xpse: &Path, out_dir: Option<&Path>, force: bool) -> Result<PathBuf> {
-    let trust = crate::sign::load_trust(None)?;
-    verify_detached_signature(xpse, &trust)?;
-    let sidecar = xpse.with_extension("xpse.sha256");
-    if sidecar.is_file() {
-        let want = std::fs::read_to_string(&sidecar)
-            .map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?
-            .split_whitespace()
-            .next()
-            .unwrap_or("")
-            .to_string();
-        let got = sha256_file(xpse)?;
-        if want != got {
-            return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", format!("sha256 校验失败: {}", xpse.display()));
-        }
-        crate::info!("  sha256 校验通过(旁挂 {})", sidecar.display());
-    }
-    let out = out_dir
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| xpse.with_extension(""));
-    let count = extract(xpse, &out, force, Container::Xpse)?;
-    crate::info!("  已解包 {} 个成员 → {}", count, out.display());
-    Ok(out)
-}
-
-#[allow(dead_code)]
-pub fn run_unpack(zxp: &Path, out_dir: Option<&Path>, force: bool) -> Result<PathBuf> {
-    let out = out_dir
-        .map(|p| p.to_path_buf())
-        .unwrap_or_else(|| zxp.with_extension(""));
-    let count = extract(zxp, &out, force, Container::Zxp)?;
-    crate::info!("  已解包 {} 个成员 → {}", count, out.display());
-    let xpkg_path = out.join(".xpn").join("xpkg.json");
-    if xpkg_path.is_file() {
-        let xpkg = crate::action::read_json(&xpkg_path)?;
-        crate::info!(
-            "  包: {} {}",
-            xpkg["name"].as_str().unwrap_or("?"),
-            xpkg["version"].as_str().unwrap_or("?")
-        );
-    }
-    Ok(out)
 }
 
 /// 只读解包的信任状态：解包成功不代表介质可信。
@@ -1255,10 +1156,13 @@ pub fn run_unbundle_report(
     if inner["spec"] != SPEC_VERSION || inner["type"] != "media" {
         return crate::xpkg::err_categorized("E_BUNDLE_FAILED", "bundle", "XPSE 缺少有效 media.json".to_string());
     }
-    let contract: crate::contract::Contract = serde_json::from_slice(
-        &std::fs::read(out.join("contract.json")).map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?,
-    )
-    .map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?;
+    let inner = crate::schema::validate_value(inner, "media.json", crate::schema::media())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", e))?;
+    let raw_contract = std::fs::read(out.join("contract.json"))
+        .map_err(|e| XpkgError::from_io_error("E_BUNDLE_FAILED", "bundle", &e))?;
+    let contract_value = crate::json_io::parse_strict_json(&raw_contract, "contract.json")
+        .map_err(|e| XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", e))?;
+    let contract: crate::contract::Contract = crate::contract::from_schema_value(contract_value, "E_BUNDLE_FAILED", "bundle")?;
     let mut directory_manifest = json!({
         "spec": SPEC_VERSION,
         "type": "unbundle-media",
@@ -1281,6 +1185,8 @@ pub fn run_unbundle_report(
     if let Some(signature) = audit {
         directory_manifest["signature"] = signature;
     }
+    let directory_manifest = crate::schema::validate_value(directory_manifest, "media.json", crate::schema::unbundle_media())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_BUNDLE_FAILED", "bundle", e))?;
     crate::action::write_json_atomic(&out.join("media.json"), &directory_manifest)?;
     crate::info!("  已解包 {} 个成员 → {}", count, out.display());
     let (files, links) = count_output(&out);

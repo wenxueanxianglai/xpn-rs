@@ -1,0 +1,728 @@
+{
+  "action-operation": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "type 误用状态库 operation 类型（工作区类型枚举隔离）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "status 非法枚举 success（工作区枚举为 succeeded）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-3.json",
+      "violation": "混入状态库专属字段 history_seq（封闭对象）"
+    }
+  ],
+  "apply-result": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 warnings（IF §5.4）"
+    }
+  ],
+  "archive-manifest": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺少 plan_digest"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "contract_sha256 非 64 位小写十六进制"
+    }
+  ],
+  "artifact-manifest": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "strategy 非法枚举 zip（DATA §2.11）"
+    }
+  ],
+  "binding-change": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 instance_id（DATA §3.7）"
+    }
+  ],
+  "bump-result": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "status 非法枚举 ok（bump-result 合同）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "缺 outputs（bump-result 合同）"
+    }
+  ],
+  "command": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "命令 sign 已由 D11 从当前 xpn/4 命令面移除"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "history list actions 必须为布尔（§14.2）"
+    }
+  ],
+  "command-record": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "L1 status=succeeded 不在 L1 状态枚举（§5.1）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "l2_block.kind=undo 非法（undo 不压栈，§5.2）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-3.json",
+      "violation": "l2_digest_after 缺 sha256: 前缀（§5.2）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-4.json",
+      "violation": "l2_block.actions 项缺 version（§5.2 冻结动作参数）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-5.json",
+      "violation": "l2_block.input_sha256 非 64 位小写十六进制（§5.2）"
+    }
+  ],
+  "contract": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 deployment_id（SECOND-SCHEMA-001 核心字段）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "顶层 conffiles 退回 array<string>（旧错误形状）"
+    }
+  ],
+  "create-result": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "status 非法枚举 completed（create-result 合同）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "缺 outputs（create-result 合同）"
+    }
+  ],
+  "dependency-graph": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 order（IF §5.4）"
+    }
+  ],
+  "environments": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "probe.files 数组项不是字符串（DATA §2.6）"
+    }
+  ],
+  "error": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "E_LOCK_BUSY retryable=false 违反 OC-002-F4 真值表"
+    }
+  ],
+  "file-ledger": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "conffile state 非法（DATA §3.3）"
+    }
+  ],
+  "file-ownership": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "owners 为空（必须至少一个 owner）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "owners 多于一个（D-UR-07 单 owner）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-3.json",
+      "violation": "shared=true（D-UR-07 要求 false）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-4.json",
+      "violation": "owner 为 system 实例（必须 package 实例）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-5.json",
+      "violation": "owner 缺少 build_id（InstanceId package 格式）"
+    }
+  ],
+  "history": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 result（IF §5.4）"
+    }
+  ],
+  "history-list": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "status 非法枚举 skipped（L1 终态映射枚举，§13.1/§14.2）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "条目携带已移除字段 source（operation-summary 封闭结构）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-3.json",
+      "violation": "effect_kind 非法枚举 replace（§13.1）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-4.json",
+      "violation": "l2_digest_after 缺 sha256: 前缀（§14.2）"
+    }
+  ],
+  "index": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "索引条目缺 sha256（DATA §2.3 必填）"
+    }
+  ],
+  "install-result": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "command 非 install（IF §5.4）"
+    }
+  ],
+  "installed-instance": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 ledger 摘要（IF §5.4）"
+    }
+  ],
+  "installed-list": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 pending_operations（IF §5.4）"
+    }
+  ],
+  "installed-state": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "包事实含禁止字段 status（§20.2 不存 status）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "顶层含禁止字段 strategy_history（§20.1 仅 8 键）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-3.json",
+      "violation": "installed_files.kind 非法枚举 fifo（§20.4）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-4.json",
+      "violation": "generation 为负（§20.1 非负整数）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-5.json",
+      "violation": "source_l2_digest 缺 sha256: 前缀（§5.2/§18.3）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-6.json",
+      "violation": "包事实缺 origin_cmd_seq（§20.2 必填溯源）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-7.json",
+      "violation": "package_files 路径非绝对逻辑全路径（§20.3）"
+    }
+  ],
+  "integrity-report": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "item 缺 path（IF §5.4）"
+    }
+  ],
+  "lock": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "arch=host 不在 lock 枚举（DATA §2.4）"
+    }
+  ],
+  "media": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 contract 摘要（xpse 必须携带 contract）"
+    }
+  ],
+  "operation": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "stage 非法枚举 applying（DATA §3.6）"
+    }
+  ],
+  "operation-result": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "status 非法枚举 ok（DATA §3.6）"
+    }
+  ],
+  "package-change": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "action 非法枚举 update（DATA §3.7）"
+    }
+  ],
+  "package-diff": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 old_file_count（IF §5.4）"
+    }
+  ],
+  "plan": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "install 计划缺 deployment_id（DATA §3.1 条件必填）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "remove 计划携带 media（DATA §3.1 约束 2）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-3.json",
+      "violation": "remove action 携带 install_fingerprint（D03方案C零兼容）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-4.json",
+      "violation": "install 计划缺 media（运行期 Plan::validate）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-5.json",
+      "violation": "install media={} 缺少 kind（运行期 MediaRef）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-6.json",
+      "violation": "install media 含运行期未知字段 manifest_sha256（MediaRef deny_unknown_fields）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-7.json",
+      "violation": "install derived_from_created_at 为 null（运行期要求 UTC 字符串）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-8.json",
+      "violation": "remove derived_from_created_at 非 null（运行期要求 null）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-9.json",
+      "violation": "remove 计划缺 target（运行期要求 target）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-10.json",
+      "violation": "undo 计划缺 source_operate_id（运行期要求非空）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-11.json",
+      "violation": "install 计划携带 source_operate_id（非 undo 禁止）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-12.json",
+      "violation": "install 计划包含 remove action（运行期命令/action 约束）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-13.json",
+      "violation": "install action 使用不匹配 reason（运行期 Action::validate）"
+    }
+  ],
+  "plan-signature": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 subject（信封规则）"
+    }
+  ],
+  "pointer": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "status 非 succeeded（成功指针状态常量）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "内嵌 record 混入多余字段（封闭 record）"
+    }
+  ],
+  "profile": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "rootdir 非绝对路径（DATA §2.5）"
+    }
+  ],
+  "remove-result": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "revision 为负（计数语义）"
+    }
+  ],
+  "signature": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "旧扁平信封（顶层 media_sha256，无 subject，REL-BLOCK-003）"
+    }
+  ],
+  "stage-manifest": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "缺 manifest_sha256（DATA §2.10）"
+    }
+  ],
+  "stage-packages": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "packages 项缺少 arch（deb control 元数据必填字段）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "packages 项包含未定义字段（封闭对象）"
+    }
+  ],
+  "transaction": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "status=rolled_back 未定义（SECOND-DOC-004）"
+    }
+  ],
+  "trust": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "mode=none 缺负责人审计字段（DATA §3.4 规则 2）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "mode 非法枚举 sometimes（DATA §3.4）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-3.json",
+      "violation": "包含已移除 keyring 字段（OC-001 F4/F5 零兼容）"
+    }
+  ],
+  "unbundle-media": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "source.file 非固定 source/source.xpse"
+    }
+  ],
+  "unpack-result": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "command 非 unpack/unbundle（IF §5.4）"
+    }
+  ],
+  "verify-result": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "media 结果 scope=structure（V-DEC-02）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "media 结果缺 contract（V-DEC-02）"
+    }
+  ],
+  "xpkg": [
+    {
+      "expect": "valid",
+      "file": "valid.json",
+      "violation": null
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-1.json",
+      "violation": "system 依赖缺 environment（DATA §2.1.3）"
+    },
+    {
+      "expect": "invalid",
+      "file": "invalid-2.json",
+      "violation": "旧格式：type 为包类型且缺少 pkg_type（AD-039）"
+    }
+  ]
+}

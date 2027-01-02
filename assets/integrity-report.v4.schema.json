@@ -1,0 +1,83 @@
+{
+  "$id": "https://xpn.local/schema/integrity-report.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "install_root": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "items": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "actual": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "instance": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "link",
+              "dir"
+            ]
+          },
+          "path": {
+            "pattern": "^/",
+            "type": "string"
+          },
+          "status": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "instance",
+          "path",
+          "kind",
+          "expected",
+          "actual",
+          "status"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "revision": {
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "summary": {
+      "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+      "type": "object"
+    },
+    "type": {
+      "const": "integrity-report"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "install_root",
+    "revision",
+    "items",
+    "summary"
+  ],
+  "title": "local integrity report (check --installed)",
+  "type": "object"
+}

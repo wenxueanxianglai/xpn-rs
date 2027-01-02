@@ -228,6 +228,11 @@ pub struct Resolved {
     pub gid: u32,
 }
 
+pub fn from_schema_value(value: serde_json::Value, code: &str, category: &str) -> crate::xpkg::Result<Contract> {
+    crate::schema::from_value(value, "contract.json", crate::schema::contract())
+        .map_err(|message| crate::xpkg::XpkgError::new_categorized(code, category, message))
+}
+
 impl Contract {
     /// 语义 digest 排除 digest 自身与 created_at；对象键由 serde_json 的 BTreeMap 保证有序。
     /// 原始字节完整性由 media.json 的 contract.sha256 绑定（包含 created_at）。
@@ -247,12 +252,6 @@ impl Contract {
             .map_err(|e| xpkg::XpkgError::io_categorized("E_CONTRACT_INVALID", "contract", &e, format!("契约序列化失败: {}", e)))?;
         self.digest = format!("sha256:{}", xpkg::sha256_bytes(text.as_bytes()));
         Ok(())
-    }
-
-    pub fn to_canonical_json(&self) -> Result<String> {
-        let value = serde_json::to_value(self)
-            .map_err(|e| xpkg::XpkgError::io_categorized("E_CONTRACT_INVALID", "contract", &e, format!("契约序列化失败: {}", e)))?;
-        serde_json::to_string(&value).map_err(|e| xpkg::XpkgError::io_categorized("E_CONTRACT_INVALID", "contract", &e, format!("契约序列化失败: {}", e)))
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -499,8 +498,8 @@ pub fn run_contract(
     created_at: Option<&str>,
 ) -> Result<PathBuf> {
     let contract = build(media, profile_path, deployment_id, created_at)?;
-    let value: Value = serde_json::from_str(&contract.to_canonical_json()?)
-        .map_err(|e| xpkg::XpkgError::io_categorized("E_CONTRACT_INVALID", "contract", &e, format!("契约序列化失败: {}", e)))?;
+    let value = crate::schema::to_value(&contract, "contract.json", crate::schema::contract())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_CONTRACT_INVALID", "contract", e))?;
     crate::action::write_json_atomic(out, &value)?;
     Ok(out.to_path_buf())
 }
@@ -523,8 +522,10 @@ pub fn build(
         }
     };
     let lock_path = locate_lock(media)?;
-    let (lock, lock_bytes) =
+    let (lock_value, lock_bytes) =
         crate::json_io::read_strict_json_and_bytes_for(&lock_path, "E_CONTRACT_INVALID", "contract")?;
+    let lock: crate::resolve::LockDoc = crate::schema::from_value(lock_value, "xp_lock.json", crate::schema::lock())
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_CONTRACT_INVALID", "contract", e))?;
     let index = crate::resolve::load_index(media)?;
     let mut selected = crate::resolve::selected_entries_with_ids(&index, &lock)?;
     selected.sort_by(|a, b| a.0.cmp(&b.0));

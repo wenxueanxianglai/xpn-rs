@@ -1,0 +1,51 @@
+{
+  "$id": "https://xpn.local/schema/dependency-graph.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "dot": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "edges": {
+      "items": {
+        "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "nodes": {
+      "items": {
+        "$comment": "该字段在规范中仅定义容器类型，未限定成员结构；本 Schema 仅约束其容器类型，不虚构成员字段。",
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "order": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "png": {
+      "pattern": "^/",
+      "type": "string"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "dependency-graph"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "nodes",
+    "edges",
+    "order"
+  ],
+  "title": "dependency graph",
+  "type": "object"
+}

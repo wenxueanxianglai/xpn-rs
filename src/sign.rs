@@ -46,6 +46,39 @@ pub struct Policy {
     pub algorithms: Vec<String>,
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PolicyDoc {
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    key_ids: Vec<String>,
+    #[serde(default)]
+    max_age_days: Option<u64>,
+    #[serde(default)]
+    algorithms: Vec<String>,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrustDoc {
+    #[serde(rename = "spec")]
+    _spec: String,
+    #[serde(rename = "type")]
+    _kind: String,
+    signature: PolicyDoc,
+    #[serde(default)]
+    plan_signature: Option<PolicyDoc>,
+    #[serde(default)]
+    revoked_key_ids: Vec<String>,
+    #[serde(default)]
+    acknowledged_by: Option<String>,
+    #[serde(default)]
+    acknowledged_at: Option<String>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
 impl Default for Policy {
     fn default() -> Self {
         Self {
@@ -270,37 +303,39 @@ pub fn load_trust(path: Option<&Path>) -> Result<Trust> {
             format!("trust.json 包含未知字段: {}", field),
         ));
     }
-    let explicit_none = value
-        .get("signature")
-        .and_then(|policy| policy.get("mode"))
-        .and_then(Value::as_str)
-        == Some("none")
-        || value
-            .get("plan_signature")
-            .and_then(|policy| policy.get("mode"))
-            .and_then(Value::as_str)
-            == Some("none");
-    if let Some(policy) = value.get("signature") {
-        trust.signature = parse_policy(policy, "none", "/signature")?;
-    } else {
-        trust.signature.mode = "none".to_string();
+    for policy_key in ["signature", "plan_signature"] {
+        if let Some(policy_obj) = value.get(policy_key).and_then(Value::as_object) {
+            const POLICY_ALLOWED: [&str; 4] = ["mode", "key_ids", "max_age_days", "algorithms"];
+            if let Some(field) = policy_obj.keys().find(|k| !POLICY_ALLOWED.contains(&k.as_str())) {
+                return Err(trust_reject(
+                    Some(&format!("/{}/{}", policy_key, field)),
+                    format!("信任策略包含未知字段: {}", field),
+                ));
+            }
+        }
     }
-    if let Some(policy) = value.get("plan_signature") {
-        trust.plan_signature = parse_policy(policy, "none", "/plan_signature")?;
-    }
-    let revoked = string_array(&value, "revoked_key_ids")?;
-    trust.signature.revoked_key_ids.extend(revoked.clone());
-    trust.plan_signature.revoked_key_ids.extend(revoked);
-    let acknowledged = ["acknowledged_by", "acknowledged_at", "reason"]
-        .iter()
-        .all(|field| value[*field].as_str().is_some_and(|text| !text.is_empty()));
-    if explicit_none && !acknowledged {
-        return crate::xpkg::err_categorized("E_SIGN_FAILED", "trust", 
-            "签名策略 mode=none 必须显式提供 acknowledged_by/acknowledged_at/reason".to_string(),
-        );
-    }
+    let doc: TrustDoc = crate::schema::from_value(value, "trust.json", crate::schema::trust())
+        .map_err(|e| crate::xpkg::coded_err("E_SIGN_FAILED", "trust", None, e))?;
+    let explicit_none = doc.signature.mode.as_deref() == Some("none")
+        || doc.plan_signature.as_ref().and_then(|p| p.mode.as_deref()) == Some("none");
+    let policy_from_doc = |p: Option<PolicyDoc>| -> Policy {
+        match p {
+            Some(p) => Policy {
+                mode: p.mode.unwrap_or_else(|| "none".to_string()),
+                key_ids: p.key_ids,
+                max_age_days: p.max_age_days,
+                revoked_key_ids: Vec::new(),
+                algorithms: p.algorithms,
+            },
+            None => Policy::default(),
+        }
+    };
+    trust.signature = policy_from_doc(Some(doc.signature));
+    trust.plan_signature = policy_from_doc(doc.plan_signature);
+    trust.signature.revoked_key_ids.extend(doc.revoked_key_ids.clone());
+    trust.plan_signature.revoked_key_ids.extend(doc.revoked_key_ids);
     if explicit_none {
-        if !xpkg::is_utc_iso8601(value["acknowledged_at"].as_str().unwrap_or("")) {
+        if !xpkg::is_utc_iso8601(doc.acknowledged_at.as_deref().unwrap_or("")) {
             return crate::xpkg::err_categorized("E_SIGN_FAILED", "trust", "acknowledged_at 必须是 UTC RFC3339 时间");
         }
         validate_security_file(&path, "mode=none trust.json", true)?;
@@ -310,9 +345,9 @@ pub fn load_trust(path: Option<&Path>) -> Result<Trust> {
         path: Some(path.clone()),
         file_sha256: Some(xpkg::sha256_bytes(&bytes)),
         explicit_none,
-        acknowledged_by: value["acknowledged_by"].as_str().map(str::to_string),
-        acknowledged_at: value["acknowledged_at"].as_str().map(str::to_string),
-        reason: value["reason"].as_str().map(str::to_string),
+        acknowledged_by: doc.acknowledged_by,
+        acknowledged_at: doc.acknowledged_at,
+        reason: doc.reason,
     };
     warn_explicit_none_once(&trust);
     Ok(trust)
@@ -344,76 +379,6 @@ fn find_removed_key(value: &Value, prefix: &str, removed: &[&str]) -> Option<Str
     None
 }
 
-fn parse_policy(value: &Value, default_mode: &str, base_path: &str) -> Result<Policy> {
-    let object = value
-        .as_object()
-        .ok_or_else(|| trust_reject(Some(base_path), "信任策略必须是对象"))?;
-    // revoked_key_ids 只能位于 trust 顶层；嵌套字段必须拒绝，
-    // 不能接受后静默丢弃。
-    const ALLOWED: [&str; 4] = [
-        "mode",
-        "key_ids",
-        "max_age_days",
-        "algorithms",
-    ];
-    if let Some(field) = object
-        .keys()
-        .find(|field| !ALLOWED.contains(&field.as_str()))
-    {
-        return Err(trust_reject(
-            Some(&format!("{}/{}", base_path, field)),
-            format!("信任策略包含未知字段: {}", field),
-        ));
-    }
-    let mode = match value.get("mode") {
-        None | Some(Value::Null) => default_mode.to_string(),
-        Some(Value::String(mode)) => mode.clone(),
-        Some(_) => return crate::xpkg::err_categorized("E_SIGN_FAILED", "trust", "签名策略 mode 必须是字符串".to_string()),
-    };
-    if !["required", "optional", "none"].contains(&mode.as_str()) {
-        return crate::xpkg::err_categorized("E_SIGN_FAILED", "trust", format!("签名策略 mode 非法: {}", mode));
-    }
-    let key_ids = string_array(value, "key_ids")?;
-    let algorithms = string_array(value, "algorithms")?;
-    for algorithm in &algorithms {
-        if !["minisign", "pgp"].contains(&algorithm.as_str()) {
-            return crate::xpkg::err_categorized("E_SIGN_FAILED", "trust", format!("签名算法非法: {}", algorithm));
-        }
-    }
-    let max_age_days = match value.get("max_age_days") {
-        None | Some(Value::Null) => None,
-        Some(Value::Number(number)) => Some(
-            number
-                .as_u64()
-                .ok_or_else(|| xpkg::XpkgError::new_categorized("E_SIGN_FAILED", "trust", "max_age_days 必须是非负整数".to_string()))?,
-        ),
-        Some(_) => return crate::xpkg::err_categorized("E_SIGN_FAILED", "trust", "max_age_days 必须是非负整数".to_string()),
-    };
-    Ok(Policy {
-        mode,
-        key_ids,
-        max_age_days,
-        revoked_key_ids: Vec::new(),
-        algorithms,
-    })
-}
-
-fn string_array(value: &Value, field: &str) -> Result<Vec<String>> {
-    match value.get(field) {
-        None | Some(Value::Null) => Ok(Vec::new()),
-        Some(Value::Array(items)) => items
-            .iter()
-            .map(|item| {
-                item.as_str()
-                    .filter(|text| !text.is_empty())
-                    .map(str::to_string)
-                    .ok_or_else(|| XpkgError::new_categorized("E_SIGN_FAILED", "trust", format!("{} 必须是非空字符串数组", field)))
-            })
-            .collect(),
-        Some(_) => crate::xpkg::err_categorized("E_SIGN_FAILED", "trust", format!("{} 必须是字符串数组", field)),
-    }
-}
-
 pub fn canonical_subject(subject: &SignatureSubject) -> Result<String> {
     let value = serde_json::to_value(subject)
         .map_err(|e| xpkg::XpkgError::io_categorized("E_SIGN_FAILED", "trust", &e, format!("签名主体序列化失败: {}", e)))?;
@@ -428,12 +393,12 @@ fn canonical_plan_subject(subject: &PlanSignatureSubject) -> Result<String> {
 }
 
 pub fn verify_media(xpse: &Path, envelope: &Value, trust: &Trust) -> Result<Value> {
-    let envelope: SignatureEnvelope = serde_json::from_value(envelope.clone()).map_err(|e| {
-        xpkg::XpkgError::new_categorized("E_SIGN_FAILED", "trust", format!(
-            "签名信封非法（created_at/expires_at 必须是 RFC3339 时间字符串）: {}",
-            e
-        ))
-    })?;
+    let envelope: SignatureEnvelope = crate::schema::from_value(
+        envelope.clone(),
+        "signature",
+        crate::schema::signature(),
+    )
+    .map_err(|e| xpkg::XpkgError::new_categorized("E_SIGN_FAILED", "trust", format!("签名信封非法或不符合 Schema: {}", e)))?;
     if envelope.spec != SIGN_SPEC || envelope.kind != "signature" {
         return crate::xpkg::err_categorized("E_SIGN_FAILED", "trust", "签名信封 spec/type 必须为 xpn/4 signature".to_string());
     }
@@ -490,8 +455,7 @@ pub fn media_deployment_id(xpse: &Path) -> Result<String> {
     let data = xpkg::read_member_limited(&mut member, xpkg::MAX_METADATA_SIZE)?;
     let contract_value = crate::json_io::parse_strict_json(&data, "contract.json")
         .map_err(|e| xpkg::XpkgError::new_categorized("E_SIGN_FAILED", "trust", e))?;
-    let contract: crate::contract::Contract = serde_json::from_value(contract_value)
-        .map_err(|e| xpkg::XpkgError::io_categorized("E_SIGN_FAILED", "trust", &e, format!("contract.json 非法: {}", e)))?;
+    let contract: crate::contract::Contract = crate::contract::from_schema_value(contract_value, "E_SIGN_FAILED", "trust")?;
     contract.validate()?;
     crate::contract::validate_deployment_id(&contract.deployment_id)?;
     Ok(contract.deployment_id)
@@ -527,8 +491,12 @@ pub struct PlanSignatureEnvelope {
 }
 
 pub fn verify_plan(plan_path: &Path, envelope: &Value, trust: &Trust) -> Result<Value> {
-    let envelope: PlanSignatureEnvelope = serde_json::from_value(envelope.clone())
-        .map_err(|e| xpkg::XpkgError::io_categorized("E_SIGN_FAILED", "trust", &e, format!("计划签名信封非法: {}", e)))?;
+    let envelope: PlanSignatureEnvelope = crate::schema::from_value(
+        envelope.clone(),
+        "plan-signature",
+        crate::schema::plan_signature(),
+    )
+    .map_err(|e| XpkgError::new_categorized("E_SIGN_FAILED", "trust", format!("计划签名信封非法或不符合 Schema: {}", e)))?;
     if envelope.spec != SIGN_SPEC || envelope.kind != "plan-signature" {
         return crate::xpkg::err_categorized("E_SIGN_FAILED", "trust", "计划签名信封 spec/type 非法".to_string());
     }

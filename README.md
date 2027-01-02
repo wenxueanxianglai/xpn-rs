@@ -66,7 +66,7 @@ xpn check --installed --install_root ./installed --json
 xpn history list --install_root ./installed --json
 ```
 
-Run `xpn --help` or `xpn <command> --help` for all 26 commands and flags. Command envelopes and schemas follow protocol `xpn/4` (38 JSON Schemas).
+Run `xpn --help` or `xpn <command> --help` for all 26 commands and flags. Command envelopes and schemas follow protocol `xpn/4` (43 JSON Schemas).
 
 ## Environment variables
 
@@ -91,6 +91,10 @@ Run `xpn --help` or `xpn <command> --help` for the full CLI reference (26 comman
 Machine-readable assets embedded in the crate:
 
 - `assets/command.v4.schema.json` — JSON Schema for the command JSON envelope (protocol `xpn/4`)
+- `assets/command-record.v4.schema.json` — JSON Schema for L1 `command.json` command records
+- `assets/installed-state.v4.schema.json` — JSON Schema for 8-key `installed.json` three-table state
+- `assets/history-list.v4.schema.json` — JSON Schema for `history list` envelopes (L1 and `--actions`)
+- `assets/environments.v4.schema.json` — JSON Schema for `environments` envelopes and definitions
 - `assets/commands/*.json` — default command JSON examples (`build`, `pack`, `index`, `resolve`, `bundle`, `install`)
 - `assets/xprofile.json` — built-in default deployment profile (embedded at compile time)
 

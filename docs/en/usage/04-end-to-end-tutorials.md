@@ -616,7 +616,7 @@ logical_prefix / physical_prefix / strategy / paths
 action / install_fingerprint
 ```
 
-system providers only go into `environment_bindings` and do not generate zxp install actions.
+system providers only go into logical environment bindings (`.xpn/environment-bindings.json`; observed values such as `detected_version` live in `.xpn/environment-observations.json`) and do not generate zxp install actions.
 check/dry-run does not create state, transactions, or staging, and does not automatically recover publication journals in the medium.
 
 A formal install executes the same plan instance by instance and saves the plan as:

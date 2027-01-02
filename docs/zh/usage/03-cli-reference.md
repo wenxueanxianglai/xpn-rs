@@ -67,7 +67,7 @@
 - `--stage_source auto|build_pointer|external_stage`（默认 `auto`）
 - `--in_stage <dir>`（外部完整 payload 根；与 `--in_build_pointer` 互斥）
 - `--in_build_pointer <file>`（build 成功指针）
-- `--arch host|amd64|arm64|all`（默认 `host`；host 解析为宿主架构）
+- `--arch host|amd64|arm64`（默认 `host`；host 解析为宿主架构）
 - `--out <dir>`（默认 `<in>/xpn_out/dist`）
 - 输出：`.zxp`；`--json` 输出聚合 `type=operation-result`。
 
@@ -281,9 +281,11 @@
 
 ### history list / history show / history diff
 
-- `history list`：`--install_root <root>`（默认 `/`）
-- `history show --operate_id <id>`：`--install_root <root>`（默认 `/`）
-- `history diff --operate_id <id>`：`--install_root <root>`（默认 `/`）
+- `history list`：`--install_root <root>`（默认 `/`），可选 `--actions` 与 `--json`。
+- 默认 `history list`（L1 视图，方案 A）展示当前 Epoch 的 L1 原始命令终态记录，按 `cmd_seq` 升序：包含普通 `install`/`remove`、所有中间 `undo`（`kind="undo"`、`effect_kind="pop"`）、纯 no-op（`effect_kind="empty"`）以及事务内 `failed`/`recovered` 记录；`status` 映射为 `succeeded`/`failed`/`recovered`，条目含 `effect_kind` 与 `l2_digest_after`。`running` 记录不进入列表（仅在 pending 警告中提示）。完全撤销触发空栈归零后 `.xpn` 被原子墓碑化移除，列表返回空；旧 Epoch 记录不再保留。
+- `history list --actions`（L2 视图）展示当前 L2 有效动作块栈（栈底在前、栈顶在后），JSON 输出含 `blocks` 与当前 `l2_digest`；只包含尚未被弹出的 push 块，不包含 `undo`、no-op 或 failed/recovered 记录。
+- `history show --operate_id <id>`：`--install_root <root>`（默认 `/`）；按 L1 `operate_id` 查询单条原始命令详情，可查询中间 undo 与 failed/recovered 目录；Epoch 归零后旧记录不可查并返回“记录不存在”。
+- `history diff --operate_id <id>`：`--install_root <root>`（默认 `/`）。
 - 输出：`history-list`、`history`、`package-diff`；检测到 pending 事务时向 stderr 输出未完成操作（需恢复/状态未定）警告，只读不修改状态。
 - `history` 容器本身不计入 26 个 leaf commands（`list`/`show`/`diff` 各计 1）。
 

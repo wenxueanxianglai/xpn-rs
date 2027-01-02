@@ -1,0 +1,24 @@
+{
+  "spec": "xpn/4",
+  "type": "operation-result",
+  "operate_id": "000001-100-1",
+  "command": "deploy",
+  "status": "success",
+  "stage": "finished",
+  "plan_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "plan_file_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "outputs": {
+    "revision": 7
+  },
+  "external_effects": [
+    {
+      "kind": "hook",
+      "instance_id": "package:demo-app#release-shared",
+      "trigger": "post_install",
+      "paths": [
+        "/var/lib/demo-app"
+      ],
+      "rolled_back": false
+    }
+  ]
+}

@@ -1,9 +1,1827 @@
 {
-  "$comment": "NOT_SPECIFIED_BY_DESIGN: 每个命令的扁平参数集合未在 DATA/IF 中以可机读形式定义；本 Schema 只约束信封与 26 个叶子命令名，参数名按 CLI 长参数去 -- 后一致由运行时校验。",
+  "$comment": "按子命令在 oneOf 分支约束全部业务字段类型与枚举；effective=true 时通过 if/then 要求完整字段并收窄枚举；相对路径绝对化、实例 ID 与跨字段约束由运行时 finalize/validate_frozen 执行。",
   "$id": "https://xpn.local/schema/command.v4.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": true,
+  "oneOf": [
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "codename": {
+          "type": "string"
+        },
+        "command": {
+          "const": "create"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "no_git": {
+          "type": "boolean"
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project_type": {
+          "enum": [
+            "executable",
+            "meta",
+            "resource",
+            "ros",
+            "shared_library",
+            "static_library"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "codename",
+          "name",
+          "no_git",
+          "out",
+          "project_type"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "bump"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "part": {
+          "enum": [
+            "major",
+            "minor",
+            "patch",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "set": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "in",
+          "part",
+          "set"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "build"
+        },
+        "compile_jobs": {
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_project": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "enum": [
+            "auto",
+            "discover",
+            "project"
+          ],
+          "type": "string"
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "work_jobs": {
+          "minimum": 1,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "workdir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {
+          "mode": {
+            "enum": [
+              "discover",
+              "project"
+            ]
+          }
+        },
+        "required": [
+          "effective",
+          "in",
+          "in_project",
+          "work_jobs",
+          "compile_jobs",
+          "mode",
+          "out",
+          "workdir"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "arch": {
+          "enum": [
+            "amd64",
+            "arm64",
+            "host"
+          ],
+          "type": "string"
+        },
+        "command": {
+          "const": "pack"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_build_pointer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_project": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "in_stage": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "enum": [
+            "auto",
+            "discover",
+            "project"
+          ],
+          "type": "string"
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stage_source": {
+          "enum": [
+            "auto",
+            "build_pointer",
+            "external_stage"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {
+          "arch": {
+            "enum": [
+              "amd64",
+              "arm64"
+            ]
+          },
+          "mode": {
+            "enum": [
+              "discover",
+              "project"
+            ]
+          },
+          "stage_source": {
+            "enum": [
+              "build_pointer",
+              "external_stage"
+            ]
+          }
+        },
+        "required": [
+          "effective",
+          "arch",
+          "in",
+          "in_build_pointer",
+          "in_project",
+          "in_stage",
+          "mode",
+          "out",
+          "stage_source"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "allow_external_deps": {
+          "type": "boolean"
+        },
+        "command": {
+          "const": "index"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_env_dir": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_pack_pointer": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "in_repo": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "enum": [
+            "auto",
+            "create",
+            "merge"
+          ],
+          "type": "string"
+        },
+        "no_release": {
+          "type": "boolean"
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "release_codename": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "release_name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "release_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {
+          "mode": {
+            "enum": [
+              "create",
+              "merge"
+            ]
+          }
+        },
+        "required": [
+          "effective",
+          "allow_external_deps",
+          "in",
+          "in_env_dir",
+          "in_pack_pointer",
+          "in_repo",
+          "mode",
+          "no_release",
+          "out",
+          "release_codename",
+          "release_name",
+          "release_version",
+          "source_id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "resolve"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_index_pointer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "in",
+          "in_index_pointer",
+          "out",
+          "target"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "contract"
+        },
+        "created_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "deployment_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile_mode": {
+          "enum": [
+            "auto",
+            "builtin",
+            "file",
+            "media"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {
+          "profile_mode": {
+            "enum": [
+              "builtin",
+              "file",
+              "media"
+            ]
+          }
+        },
+        "required": [
+          "effective",
+          "deployment_id",
+          "created_at",
+          "in",
+          "in_profile",
+          "out",
+          "profile_mode"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "bundle"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_resolve_pointer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile_mode": {
+          "enum": [
+            "auto",
+            "builtin",
+            "file",
+            "media"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {
+          "profile_mode": {
+            "enum": [
+              "builtin",
+              "file",
+              "media"
+            ]
+          }
+        },
+        "required": [
+          "effective",
+          "in",
+          "in_profile",
+          "in_resolve_pointer",
+          "out",
+          "profile_mode"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "verify"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trust": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "in",
+          "trust"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "check"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "profile_mode": {
+          "enum": [
+            "auto",
+            "builtin",
+            "file",
+            "media"
+          ],
+          "type": "string"
+        },
+        "strategy": {
+          "enum": [
+            "deb",
+            "tar",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strategy_for": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {
+          "profile_mode": {
+            "enum": [
+              "builtin",
+              "file",
+              "media"
+            ]
+          }
+        },
+        "required": [
+          "effective",
+          "installed",
+          "in",
+          "in_profile",
+          "install_root",
+          "profile_mode",
+          "strategy",
+          "strategy_for"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "allow_breaking_deps": {
+          "type": "boolean"
+        },
+        "command": {
+          "const": "plan"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "plan_command": {
+          "enum": [
+            "install",
+            "remove",
+            "undo"
+          ],
+          "type": "string"
+        },
+        "purge_conffiles": {
+          "type": "boolean"
+        },
+        "strategy_for": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "plan_command",
+          "in",
+          "install_root",
+          "out",
+          "strategy_for",
+          "target",
+          "allow_breaking_deps",
+          "purge_conffiles"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "stage"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "in",
+          "media",
+          "out"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "strategy"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strategy": {
+          "enum": [
+            "deb",
+            "tar"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "in",
+          "out",
+          "strategy"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "install"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "in",
+          "media",
+          "target"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "allow_breaking_deps": {
+          "type": "boolean"
+        },
+        "command": {
+          "const": "apply"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "allow_breaking_deps",
+          "in",
+          "media"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "deploy"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_bundle_pointer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in_profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "profile_mode": {
+          "enum": [
+            "auto",
+            "builtin",
+            "file",
+            "media"
+          ],
+          "type": "string"
+        },
+        "strategy": {
+          "enum": [
+            "deb",
+            "tar",
+            null
+          ],
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "strategy_for": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {
+          "profile_mode": {
+            "enum": [
+              "builtin",
+              "file",
+              "media"
+            ]
+          }
+        },
+        "required": [
+          "effective",
+          "in",
+          "in_bundle_pointer",
+          "in_profile",
+          "install_root",
+          "profile_mode",
+          "strategy",
+          "strategy_for"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "allow_breaking_deps": {
+          "type": "boolean"
+        },
+        "command": {
+          "const": "remove"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "purge_conffiles": {
+          "type": "boolean"
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "allow_breaking_deps",
+          "dry_run",
+          "install_root",
+          "purge_conffiles",
+          "target"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "allow_breaking_deps": {
+          "type": "boolean"
+        },
+        "command": {
+          "const": "undo"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "dry_run",
+          "allow_breaking_deps",
+          "install_root"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "list"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "install_root"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "show"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "install_root",
+          "target"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "graph"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "out_dot": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "out_png": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "in",
+          "installed",
+          "out_dot",
+          "out_png",
+          "install_root"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "apply_owner": {
+          "type": "boolean"
+        },
+        "command": {
+          "const": "unbundle"
+        },
+        "dirs": {
+          "enum": [
+            "create",
+            "skip"
+          ],
+          "type": "string"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "empty_dirs": {
+          "enum": [
+            "drop",
+            "keep"
+          ],
+          "type": "string"
+        },
+        "exclude": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "from_plan": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from_profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layout": {
+          "enum": [
+            "media",
+            "payload"
+          ],
+          "type": "string"
+        },
+        "map": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode_source": {
+          "enum": [
+            "archive",
+            "fixed"
+          ],
+          "type": "string"
+        },
+        "on_extra": {
+          "enum": [
+            "error",
+            "ignore",
+            "warn"
+          ],
+          "type": "string"
+        },
+        "on_missing": {
+          "enum": [
+            "error",
+            "skip"
+          ],
+          "type": "string"
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overwrite": {
+          "type": "boolean"
+        },
+        "select": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "strip_prefix": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "substitute": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "in",
+          "out",
+          "layout",
+          "select",
+          "exclude",
+          "on_missing",
+          "on_extra",
+          "dirs",
+          "empty_dirs",
+          "strip_prefix",
+          "map",
+          "mode_source",
+          "from_profile",
+          "from_plan",
+          "substitute",
+          "apply_owner",
+          "overwrite"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "apply_owner": {
+          "type": "boolean"
+        },
+        "command": {
+          "const": "unpack"
+        },
+        "dirs": {
+          "enum": [
+            "create",
+            "skip"
+          ],
+          "type": "string"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "empty_dirs": {
+          "enum": [
+            "drop",
+            "keep"
+          ],
+          "type": "string"
+        },
+        "exclude": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "from_plan": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from_profile": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "in": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layout": {
+          "enum": [
+            "media",
+            "payload"
+          ],
+          "type": "string"
+        },
+        "map": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode_source": {
+          "enum": [
+            "archive",
+            "fixed"
+          ],
+          "type": "string"
+        },
+        "on_extra": {
+          "enum": [
+            "error",
+            "ignore",
+            "warn"
+          ],
+          "type": "string"
+        },
+        "on_missing": {
+          "enum": [
+            "error",
+            "skip"
+          ],
+          "type": "string"
+        },
+        "out": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overwrite": {
+          "type": "boolean"
+        },
+        "select": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "strip_prefix": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "substitute": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "in",
+          "out",
+          "layout",
+          "select",
+          "exclude",
+          "on_missing",
+          "on_extra",
+          "dirs",
+          "empty_dirs",
+          "strip_prefix",
+          "map",
+          "mode_source",
+          "from_profile",
+          "from_plan",
+          "substitute",
+          "apply_owner",
+          "overwrite"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "actions": {
+          "type": "boolean"
+        },
+        "command": {
+          "const": "history list"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "install_root",
+          "actions"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "history show"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "operate_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "operate_id",
+          "install_root"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "effective": {
+            "const": true
+          }
+        },
+        "required": [
+          "effective"
+        ]
+      },
+      "properties": {
+        "command": {
+          "const": "history diff"
+        },
+        "effective": {
+          "type": "boolean"
+        },
+        "install_root": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "operate_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "then": {
+        "properties": {},
+        "required": [
+          "effective",
+          "operate_id",
+          "install_root"
+        ]
+      }
+    }
+  ],
   "properties": {
+    "actions": {
+      "default": false,
+      "type": "boolean"
+    },
     "command": {
       "enum": [
         "create",

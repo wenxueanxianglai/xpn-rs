@@ -1,0 +1,13 @@
+{
+  "spec": "xpn/4",
+  "type": "unpack-result",
+  "command": "pack",
+  "in": "/media/app.xpse",
+  "out": "/media/app",
+  "files": [
+    "contract.json",
+    "xp_lock.json"
+  ],
+  "links": [],
+  "warnings": []
+}

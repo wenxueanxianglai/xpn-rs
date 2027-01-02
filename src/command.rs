@@ -249,8 +249,8 @@ const PACK_FIELDS: &[Field] = &[
     enumeration(
         "arch",
         "\"host\"",
-        &["host", "amd64", "arm64", "all"],
-        &["amd64", "arm64", "all"],
+        &["host", "amd64", "arm64"],
+        &["amd64", "arm64"],
         "目标架构",
     ),
     INPUT,
@@ -526,6 +526,11 @@ const SHOW_FIELDS: &[Field] = &[
     string("target", "null", true, "包名或完整实例 ID"),
 ];
 const ROOT_ONLY_FIELDS: &[Field] = &[EFFECTIVE, INSTALL_ROOT];
+const HISTORY_LIST_FIELDS: &[Field] = &[
+    EFFECTIVE,
+    INSTALL_ROOT,
+    boolean("actions", "输出 L2 有效动作栈视图"),
+];
 const HISTORY_ID_FIELDS: &[Field] = &[
     EFFECTIVE,
     string("operate_id", "null", true, "操作 ID"),
@@ -723,7 +728,7 @@ pub const COMMANDS: &[CommandSpec] = &[
         about: "列出操作历史",
         required_usage: "--install_root <VALUE>",
         constraints_help: "约束: --load 与业务参数、--print_default_json、--print_effective_json 互斥；--print_default_json 与 --print_effective_json 互斥",
-        fields: ROOT_ONLY_FIELDS,
+        fields: HISTORY_LIST_FIELDS,
     },
     CommandSpec {
         name: "history show",
@@ -1151,10 +1156,11 @@ fn default_value(name: &str) -> Result<Value> {
 }
 
 pub fn default_json(name: &str) -> Result<String> {
-    Ok(format!(
-        "{}\n",
-        serde_json::to_string_pretty(&default_value(name)?).unwrap()
-    ))
+    let value = default_value(name)?;
+    crate::schema::command()
+        .validate(&value)
+        .map_err(|e| CommandError::usage(format!("默认 Command JSON 不符合 command.v4 Schema: {e}")))?;
+    Ok(format!("{}\n", serde_json::to_string_pretty(&value).unwrap()))
 }
 
 pub fn print_default(name: &str) -> Result<()> {
@@ -1197,6 +1203,18 @@ pub fn load(name: &str, path: &Path, cwd: &Path) -> Result<EffectiveCommand> {
     let object = supplied
         .as_object()
         .ok_or_else(|| CommandError::usage("Command JSON 必须是对象"))?;
+    if let Err(schema_err) = crate::schema::command().validate(&supplied) {
+        let field_spec = spec(name)?;
+        let effective_input = object.get("effective").and_then(Value::as_bool) == Some(true);
+        for field in field_spec.fields {
+            if let Some(value) = object.get(field.name) {
+                if let Err(field_err) = validate_value(field, value, effective_input) {
+                    return Err(field_err);
+                }
+            }
+        }
+        return Err(CommandError::usage(format!("Command JSON 不符合 command.v4 Schema: {}", schema_err)));
+    }
     if object.get("spec").is_some_and(|value| {
         value
             .as_str()
@@ -1988,66 +2006,6 @@ pub fn find_media_upwards(start: &Path) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-pub fn schema_json() -> Value {
-    fn field_schema(field: &Field, frozen: bool) -> Value {
-        let mut scalar = match field.kind {
-            Kind::String => json!({"type": ["string", "null"]}),
-            Kind::Path if frozen => json!({"type": ["string", "null"], "pattern": "^/"}),
-            Kind::Path => json!({"type": ["string", "null"]}),
-            Kind::Integer => json!({"type": ["integer", "null"], "minimum": 1}),
-            Kind::Bool => json!({"type": "boolean"}),
-            Kind::Enum(raw, effective) => {
-                let allowed = if frozen { effective } else { raw };
-                let mut values = allowed.iter().map(|value| json!(value)).collect::<Vec<_>>();
-                if field.default == "null" {
-                    values.push(Value::Null);
-                }
-                json!({"type": ["string", "null"], "enum": values})
-            }
-        };
-        if field.list {
-            scalar = json!({"type": "array", "items": scalar});
-        }
-        scalar
-    }
-
-    let mut variants = Vec::new();
-    for spec in COMMANDS {
-        let mut properties = Map::new();
-        properties.insert("spec".into(), json!({"const": crate::xpkg::SPEC_VERSION}));
-        properties.insert("type".into(), json!({"const": "command"}));
-        properties.insert("command".into(), json!({"const": spec.name}));
-        for field in spec.fields {
-            properties.insert(field.name.into(), field_schema(field, false));
-        }
-        let mut frozen = Map::new();
-        for field in spec.fields {
-            if matches!(field.kind, Kind::Path | Kind::Enum(_, _)) {
-                frozen.insert(field.name.into(), field_schema(field, true));
-            }
-        }
-        variants.push(json!({
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["spec", "type", "command", "effective"],
-            "properties": properties,
-            "allOf": [{
-                "if": {"properties": {"effective": {"const": true}}},
-                "then": {
-                    "required": spec.fields.iter().map(|field| field.name).collect::<Vec<_>>(),
-                    "properties": frozen,
-                },
-            }],
-        }));
-    }
-    json!({
-        "$schema": "http://json-schema.org/draft-07/schema#",
-        "$id": "command.v4.schema.json",
-        "title": "xpn/4 flat command",
-        "oneOf": variants,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2209,17 +2167,97 @@ mod tests {
     }
 
     #[test]
+    fn command_v4_branches_match_field_specs_and_outputs() {
+        let document: Value =
+            serde_json::from_str(include_str!("../assets/command.v4.schema.json")).unwrap();
+        let branches: Vec<&Value> = document["oneOf"].as_array().unwrap().iter().collect();
+        assert_eq!(branches.len(), 26);
+        for spec in COMMANDS {
+            let branch = branches
+                .iter()
+                .find(|b| b["properties"]["command"]["const"] == json!(spec.name))
+                .copied()
+                .unwrap_or_else(|| panic!("missing command branch for {}", spec.name));
+            let expected_keys: std::collections::BTreeSet<String> = std::iter::once("command".to_string())
+                .chain(spec.fields.iter().map(|f| f.name.to_string()))
+                .collect();
+            let actual_keys: std::collections::BTreeSet<String> = branch["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect();
+            assert_eq!(actual_keys, expected_keys, "branch field set mismatch for {}", spec.name);
+
+            for field in spec.fields {
+                let fs = &branch["properties"][field.name];
+                if field.list {
+                    assert_eq!(fs["type"], json!("array"), "{}", field.name);
+                    assert_eq!(fs["items"]["type"], json!("string"), "{}", field.name);
+                    continue;
+                }
+                match field.kind {
+                    Kind::Bool => assert_eq!(fs["type"], json!("boolean")),
+                    Kind::Integer => assert_eq!(fs["minimum"], json!(1)),
+                    Kind::String | Kind::Path => {}
+                    Kind::Enum(_, _) => assert!(fs["enum"].is_array(), "enum schema missing for {}", field.name),
+                }
+            }
+
+            let def = default_value(spec.name).unwrap();
+            assert!(crate::schema::command().validate(&def).is_ok(), "default rejected for {}", spec.name);
+
+            let mut eff_fields = std::collections::BTreeMap::new();
+            for field in spec.fields {
+                let v = match field.kind {
+                    Kind::Bool => json!(false),
+                    Kind::Integer => json!(1),
+                    Kind::Enum(_, eff) => json!(eff[0]),
+                    _ if field.list => json!([]),
+                    Kind::String | Kind::Path => json!("/x"),
+                };
+                eff_fields.insert(field.name.to_string(), v);
+            }
+            eff_fields.insert("effective".to_string(), json!(true));
+            let effective_value = EffectiveCommand {
+                name: spec.name.to_string(),
+                fields: eff_fields.clone(),
+            }
+            .to_value();
+            assert!(crate::schema::command().validate(&effective_value).is_ok(), "effective rejected for {}", spec.name);
+
+            let drop_name = spec.fields.last().unwrap().name;
+            eff_fields.remove(drop_name);
+            let missing_value = EffectiveCommand {
+                name: spec.name.to_string(),
+                fields: eff_fields,
+            }
+            .to_value();
+            assert!(crate::schema::command().validate(&missing_value).is_err(), "effective missing field accepted for {}", spec.name);
+        }
+    }
+
+    #[test]
     fn checked_in_schema_and_defaults_match_command_spec() {
         // 运行时字段规格的权威来源是 COMMANDS；协议 Schema 见
         // assets/command.v4.schema.json，共 26 个命令信封定义。
         let document: Value =
             serde_json::from_str(include_str!("../assets/command.v4.schema.json")).unwrap();
-        let expected = schema_json();
-        let expected_variants = expected["oneOf"].as_array().unwrap();
-        let mut expected_names: Vec<&str> = expected_variants
-            .iter()
-            .map(|variant| variant["properties"]["command"]["const"].as_str().unwrap())
-            .collect();
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for candidate in [
+            manifest_dir.join("../docs/schemas/command.v4.schema.json"),
+            manifest_dir.join("docs/schemas/command.v4.schema.json"),
+        ] {
+            if let Ok(text) = std::fs::read_to_string(&candidate) {
+                assert_eq!(
+                    document,
+                    serde_json::from_str::<Value>(&text).unwrap(),
+                    "embedded command schema diverges from {:?}",
+                    candidate
+                );
+            }
+        }
+        let mut expected_names: Vec<&str> = COMMANDS.iter().map(|spec| spec.name).collect();
         expected_names.sort_unstable();
         let mut actual_names: Vec<&str> = document["properties"]["command"]["enum"]
             .as_array()

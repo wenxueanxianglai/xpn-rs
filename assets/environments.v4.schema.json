@@ -1,0 +1,168 @@
+{
+  "$id": "https://xpn.local/schema/environments.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "environments": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "bin_dirs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "build_root": {
+            "pattern": "^/",
+            "type": "string"
+          },
+          "cmake_prefixes": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "include_dirs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "install_hint": {
+            "type": "string"
+          },
+          "library_dirs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "pkg_config_dirs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "probe": {
+            "additionalProperties": false,
+            "properties": {
+              "commands": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "files": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "header_symbols": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "symbols": {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "file",
+                  "symbols"
+                ],
+                "type": "object"
+              },
+              "libraries": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "version_command": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [],
+            "type": "object"
+          },
+          "provider": {
+            "const": "system"
+          },
+          "root": {
+            "pattern": "^/",
+            "type": "string"
+          },
+          "runtime_library_dirs": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "spec": {
+            "const": "xpn/4"
+          },
+          "target_root": {
+            "pattern": "^/",
+            "type": "string"
+          },
+          "type": {
+            "const": "environment"
+          },
+          "version_kind": {
+            "enum": [
+              "named",
+              "semver"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "root",
+          "version_kind",
+          "probe"
+        ],
+        "type": "object"
+      },
+      "type": "object"
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "type": {
+      "const": "environments"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "environments"
+  ],
+  "title": "xpn environment catalog",
+  "type": "object"
+}

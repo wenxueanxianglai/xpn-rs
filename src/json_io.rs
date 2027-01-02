@@ -112,6 +112,24 @@ impl<'de> Deserialize<'de> for StrictValue {
     }
 }
 
+/// 出口侧 JSON 护栏：先过 boon Schema 再 pretty 序列化；失败按已登记的 invalid_document 码 fail-closed。
+pub(crate) fn checked_pretty_json(
+    value: &Value,
+    label: &str,
+    schema: &crate::schema::CompiledSchema,
+) -> crate::xpkg::Result<String> {
+    let validated = crate::schema::validate_value(value.clone(), label, schema)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_XPKG_INVALID", "invalid_document", e).fail_closed())?;
+    serde_json::to_string_pretty(&validated).map_err(|e| {
+        crate::xpkg::XpkgError::new_categorized(
+            "E_XPKG_INVALID",
+            "invalid_document",
+            format!("出口 JSON 序列化失败: {e}"),
+        )
+        .fail_closed()
+    })
+}
+
 pub(crate) fn parse_strict_json(bytes: &[u8], label: &str) -> std::result::Result<Value, String> {
     let text = std::str::from_utf8(bytes).map_err(|_| format!("{} 不是合法 UTF-8", label))?;
     serde_json::from_str::<StrictValue>(text)

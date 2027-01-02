@@ -1,0 +1,18 @@
+{
+  "spec": "xpn/4",
+  "type": "apply-result",
+  "command": "apply",
+  "install_root": "/opt/app",
+  "revision": 7,
+  "actions": [
+    {
+      "instance_id": "package:demo-app#release-shared",
+      "action": "install"
+    }
+  ],
+  "external_effects": [],
+  "warnings": [],
+  "outputs": {
+    "duration_ms": 1234
+  }
+}

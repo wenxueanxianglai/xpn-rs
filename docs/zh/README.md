@@ -20,5 +20,5 @@
 
 ## 共享协议资产
 
-- [JSON Schemas 目录说明（中英双语）](../schemas/README.md) — 38 个 `*.v4.schema.json`
+- [JSON Schemas 目录说明（中英双语）](../schemas/README.md) — 43 个 `*.v4.schema.json`
 - [xpkg 配置示例（中英双语）](../examples/xpkg/README.md) — 可直接复制的示例 JSON

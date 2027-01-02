@@ -1,0 +1,52 @@
+{
+  "spec": "xpn/4",
+  "type": "environments",
+  "environments": {
+    "local:ros-humble": {
+      "name": "ros-humble",
+      "provider": "system",
+      "source_id": "local",
+      "root": "/opt/ros/humble",
+      "build_root": "/opt/ros/humble",
+      "target_root": "/opt/ros/humble",
+      "version_kind": "semver",
+      "install_hint": "安装 ROS 2 Humble",
+      "include_dirs": [
+        "include"
+      ],
+      "library_dirs": [
+        "lib"
+      ],
+      "runtime_library_dirs": [
+        "lib"
+      ],
+      "bin_dirs": [
+        "bin"
+      ],
+      "cmake_prefixes": [
+        "."
+      ],
+      "pkg_config_dirs": [
+        "lib/pkgconfig"
+      ],
+      "probe": {
+        "files": [
+          "setup.bash"
+        ],
+        "libraries": [
+          "lib/librclcpp.so"
+        ],
+        "commands": [
+          "ros2"
+        ],
+        "version_command": "printf 2.16.0",
+        "header_symbols": {
+          "file": "include/rclcpp/rclcpp.hpp",
+          "symbols": [
+            "rclcpp::init"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "spec": "xpn/4",
+  "type": "stage-packages",
+  "probe_names": [
+    "demo-env"
+  ],
+  "packages": {
+    "package:demo-app#release-shared": {
+      "name": "demo-app",
+      "version": "1.2.3",
+      "arch": "amd64",
+      "codename": "dev",
+      "maintainer": "XPN Developers",
+      "description": "Demo application",
+      "pkg_type": "executable"
+    }
+  }
+}

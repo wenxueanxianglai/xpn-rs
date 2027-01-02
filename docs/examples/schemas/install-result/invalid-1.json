@@ -1,0 +1,14 @@
+{
+  "spec": "xpn/4",
+  "type": "install-result",
+  "command": "apply",
+  "instance_id": "package:demo-app#release-shared",
+  "artifact": "/workspace/artifacts/demo-app.tar",
+  "strategy": "tar",
+  "action": "install",
+  "revision": 7,
+  "external_effects": [],
+  "outputs": {
+    "duration_ms": 1234
+  }
+}

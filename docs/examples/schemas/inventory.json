@@ -1,0 +1,218 @@
+{
+  "schema_fixtures": {
+    "action-operation": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "invalid:invalid-3.json",
+      "valid:valid.json"
+    ],
+    "apply-result": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "archive-manifest": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "valid:valid.json"
+    ],
+    "artifact-manifest": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "binding-change": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "bump-result": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "valid:valid.json"
+    ],
+    "command": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "valid:valid.json"
+    ],
+    "command-record": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "invalid:invalid-3.json",
+      "invalid:invalid-4.json",
+      "invalid:invalid-5.json",
+      "valid:valid.json"
+    ],
+    "contract": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "valid:valid.json"
+    ],
+    "create-result": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "valid:valid.json"
+    ],
+    "dependency-graph": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "environments": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "error": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "file-ledger": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "file-ownership": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "invalid:invalid-3.json",
+      "invalid:invalid-4.json",
+      "invalid:invalid-5.json",
+      "valid:valid.json"
+    ],
+    "history": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "history-list": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "invalid:invalid-3.json",
+      "invalid:invalid-4.json",
+      "valid:valid.json"
+    ],
+    "index": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "install-result": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "installed-instance": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "installed-list": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "installed-state": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "invalid:invalid-3.json",
+      "invalid:invalid-4.json",
+      "invalid:invalid-5.json",
+      "invalid:invalid-6.json",
+      "invalid:invalid-7.json",
+      "valid:valid.json"
+    ],
+    "integrity-report": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "lock": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "media": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "operation": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "operation-result": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "package-change": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "package-diff": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "plan": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-10.json",
+      "invalid:invalid-11.json",
+      "invalid:invalid-12.json",
+      "invalid:invalid-13.json",
+      "invalid:invalid-2.json",
+      "invalid:invalid-3.json",
+      "invalid:invalid-4.json",
+      "invalid:invalid-5.json",
+      "invalid:invalid-6.json",
+      "invalid:invalid-7.json",
+      "invalid:invalid-8.json",
+      "invalid:invalid-9.json",
+      "valid:valid.json"
+    ],
+    "plan-signature": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "pointer": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "valid:valid.json"
+    ],
+    "profile": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "remove-result": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "signature": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "stage-manifest": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "stage-packages": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "valid:valid.json"
+    ],
+    "transaction": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "trust": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "invalid:invalid-3.json",
+      "valid:valid.json"
+    ],
+    "unbundle-media": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "unpack-result": [
+      "invalid:invalid-1.json",
+      "valid:valid.json"
+    ],
+    "verify-result": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "valid:valid.json"
+    ],
+    "xpkg": [
+      "invalid:invalid-1.json",
+      "invalid:invalid-2.json",
+      "valid:valid.json"
+    ]
+  }
+}

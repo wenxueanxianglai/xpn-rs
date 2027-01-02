@@ -1,0 +1,7 @@
+{
+  "spec": "xpn/4",
+  "type": "signature",
+  "algorithm": "minisign",
+  "signature": "RWS1c2lnbmF0dXJl",
+  "media_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+}

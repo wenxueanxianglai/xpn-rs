@@ -4,7 +4,6 @@
   "additionalProperties": false,
   "properties": {
     "command": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
       "type": "object"
     },
     "command_sha256": {
@@ -26,7 +25,8 @@
         "undo",
         "noop",
         "verify",
-        "plan"
+        "plan",
+        "operation"
       ]
     },
     "media_sha256": {
@@ -46,7 +46,6 @@
       "type": "integer"
     },
     "signature": {
-      "$comment": "NOT_SPECIFIED_BY_DESIGN: 设计文档只给出该字段的类型，未定义其成员结构；本 Schema 不虚构成员，保持开放对象。缺口见 STAGE_A_ISSUE_TRACKER.md。",
       "type": "object"
     },
     "source": {
@@ -87,8 +86,7 @@
     "history_seq",
     "kind",
     "status",
-    "stage",
-    "pid"
+    "stage"
   ],
   "title": "operation identity",
   "type": "object"

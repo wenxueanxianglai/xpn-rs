@@ -129,6 +129,8 @@ pub fn validate_index(value: &Value) -> Result<()> {
     let Some(object) = value.as_object() else {
         return crate::xpkg::err_categorized("E_OWNERSHIP_INVALID", "state", "file-ownership index 必须是对象".to_string());
     };
+    crate::schema::validate_value(value.clone(), "file-ownership", crate::schema::file_ownership())
+        .map_err(|e| XpkgError::new_categorized("E_OWNERSHIP_INVALID", "state", e))?;
     for field in object.keys() {
         if !["spec", "type", "paths"].contains(&field.as_str()) {
             return crate::xpkg::err_categorized("E_OWNERSHIP_INVALID", "state", format!("file-ownership index 包含未知字段 {}", field));
@@ -590,6 +592,8 @@ fn external_dirs(db: &StateDb) -> Result<Vec<String>> {
         }
     }
     result.sort();
+    crate::internal_schema::external_dirs().validate(&value)
+        .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_OWNERSHIP_INVALID", "state", format!("外部目录标记 Schema 非法: {e}")))?;
     Ok(result)
 }
 
@@ -603,7 +607,10 @@ pub fn mark_external_dir(db: &StateDb, physical: &str) -> Result<()> {
     if !list.iter().any(|item| item == physical) {
         list.push(physical.to_string());
         list.sort();
-        crate::action::write_json_atomic(&path, &json!(list))?;
+        let value = json!(list);
+        crate::internal_schema::external_dirs().validate(&value)
+            .map_err(|e| crate::xpkg::XpkgError::new_categorized("E_OWNERSHIP_INVALID", "state", format!("外部目录标记 Schema 非法: {e}")))?;
+        crate::action::write_json_atomic(&path, &value)?;
     }
     Ok(())
 }

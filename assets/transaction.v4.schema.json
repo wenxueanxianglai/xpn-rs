@@ -1,0 +1,42 @@
+{
+  "$id": "https://xpn.local/schema/transaction.v4.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "completed": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "inflight": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "spec": {
+      "const": "xpn/4"
+    },
+    "status": {
+      "enum": [
+        "applying",
+        "recovering",
+        "committed",
+        "recovered"
+      ]
+    },
+    "type": {
+      "const": "transaction"
+    }
+  },
+  "required": [
+    "spec",
+    "type",
+    "status",
+    "completed"
+  ],
+  "title": "transaction metadata",
+  "type": "object"
+}
